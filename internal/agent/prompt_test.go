@@ -84,7 +84,7 @@ func TestInstructionsIncludeProjectFile(t *testing.T) {
 // Both rules came from runs on real models: asked to show a file, a model gave an excerpt because it was told not to
 // paste long output; and a scratch directory was made inside the project.
 func TestThePromptWithToolsSaysHowToShowAFileAndWhereScratchScriptsGo(t *testing.T) {
-	rules := []string{showInFullRule, scratchRule}
+	rules := []string{showInFullRule, scratchRule, "in more than one place, and they said neither which one nor that they mean all of them, change nothing yet"}
 	for _, hasTools := range []bool{true, false} {
 		out, err := BuildInstructions(context.Background(), plainDir(t), fixedNow, hasTools)
 		if err != nil {

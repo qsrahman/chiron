@@ -10,7 +10,8 @@ All notable changes to the codebase are documented in this file. Format follows 
   They reach only the working directory and the system's temporary directory. Overwriting a file needs a read of it in
   this session; a change that cannot succeed is refused without asking.
 - `builtin_tools` in the config file (default `true`) and `--no-builtin` leave the built-in tools out.
-- The system prompt says to show a file, a command's output or a page in full when asked, and where scratch scripts go.
+- The system prompt says to show a file, a command's output or a page in full when asked, where scratch scripts go, and
+  to ask which place is meant when the text to change is in several.
 
 ### Changed
 
