@@ -131,6 +131,14 @@ def row_bg(t, text):
     raise Failure(f"no row holds {text!r}\n{t.dump()}")
 
 
+def row_fg(t, text):
+    """The foreground colour of the first character of text where it is on screen."""
+    for y, line in enumerate(t.screen.display):
+        if text in line:
+            return t.screen.buffer[y][line.index(text)].fg
+    raise Failure(f"no row holds {text!r}\n{t.dump()}")
+
+
 # --- scenarios -----------------------------------------------------------------------------------------------
 
 def startup_and_chat():
@@ -727,7 +735,8 @@ def clipboard_and_title():
 
 
 def compact():
-    t = start(servers={}, config="compact", max_context_tokens=900)
+    # Without any tool: their definitions alone are larger than this small budget.
+    t = start(servers={}, config="compact", args=("--no-builtin",), max_context_tokens=900)
     try:
         t.wait_for("/help", 10)
         t.type("/compact")
@@ -937,7 +946,42 @@ def todo():
         t.close()
 
 
+def file_tools():
+    """The built-in file tools: the dialog shows the diff, what is allowed reaches the disk, and reading does not ask."""
+    scratch = tempfile.mkdtemp(prefix="files-", dir=WORK)
+    t = start(servers={}, config="files", cwd=scratch)
+    try:
+        path = os.path.join(scratch, "hello.txt")
+        ask_for_tool(t, "Use the write_file tool to create the file hello.txt containing exactly two lines: "
+                        "'first line' and 'second line'. Call it exactly once.")
+        for text in ("Create hello.txt", "(new file, 2 lines)", "+first line", "+second line"):
+            t.contains(text, f"the dialog is missing {text!r}")
+        t.expect(not os.path.exists(path), "the file was written before the answer")
+        answer(t, "y")
+        settle(t, "after write_file")
+        t.expect(open(path).read().splitlines() == ["first line", "second line"], f"wrong content: {open(path).read()!r}")
+
+        t.type("Use read_file to read hello.txt and tell me its second line.")
+        t.wait_for("read_file", 60)
+        t.idle()
+        invariants(t, "after read_file")
+        t.lacks("Approval needed", "read_file asked")
+        t.contains("second line")
+
+        ask_for_tool(t, "Use edit_file to replace the text 'second line' with 'SECOND LINE' in hello.txt. Call it exactly once.")
+        for text in ("Edit hello.txt (1 replacement)", "-second line", "+SECOND LINE"):
+            t.contains(text, f"the dialog is missing {text!r}")
+        added, removed = row_fg(t, "+SECOND LINE"), row_fg(t, "-second line")
+        t.expect(added != removed, f"added and removed lines have the same colour: {added}")
+        answer(t, "n")
+        settle(t, "after denying")
+        t.expect("SECOND LINE" not in open(path).read(), "a denied edit reached the disk")
+    finally:
+        t.close()
+
+
 SCENARIOS = [startup_and_chat, clipboard_and_title, markdown, approval_and_cards, queue_and_cancel, commands, restart_after_death, scrolling,
+             file_tools,
              resize, quit_protection, multiline_input, long_output_card, failing_server_and_flags, non_interactive,
              compact, sessions, prompt_history, todo, toolbox_startup, toolbox_files, toolbox_shell, toolbox_fetch_and_search, toolbox_large_output]
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -32,6 +33,7 @@ type Prompt struct {
 	Details  string // what is about to happen: a command, a diff, the parameters
 	GrantKey string // what "allow for session" covers: calls with the same key; empty covers the whole tool
 	Source   string // where the tool comes from, if not this program: for an MCP tool, how its server is run
+	Diff     bool   // Details holds a unified diff, which a front-end may colour
 }
 
 // Trusted is implemented by a tool that runs without asking: one that the user's configuration allows, or a built-in one
@@ -51,11 +53,20 @@ type Describer interface {
 	Describe(arguments string) Prompt
 }
 
-// Validator is implemented by a tool that can check arguments before the user is asked about the call, so that
-// a call that could not run is never put to the user.
+// Validator is implemented by a tool that can check a call before the user is asked about it, so that a call that
+// could not run is never put to the user. The error is what the model reads.
 type Validator interface {
 	Validate(arguments string) error
 }
+
+// Forgetter is implemented by a tool that remembers what the model has seen. The agent calls it when the
+// conversation is replaced.
+type Forgetter interface {
+	Forget()
+}
+
+// toolName is what the API takes as a function name; it refuses a whole request that holds any other.
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // typedTool adapts a plain Go function taking an Args struct into a Tool.
 type typedTool[Args any] struct {
@@ -68,9 +79,16 @@ type typedTool[Args any] struct {
 
 // MustNew builds a Tool from a function. The JSON schema sent to the model comes from the Args struct
 // (use `json` tags for names and `jsonschema` tags for descriptions), and the model's arguments are
-// decoded into it before run is called. It panics if Args cannot be described as a JSON schema, which is
-// a programming error that any test touching the tool will find, like regexp.MustCompile.
+// decoded into it before run is called. It panics if Args cannot be described as a JSON schema, if the name is one
+// the API would refuse, or without a description: programming errors that any test touching the tool will find, like
+// regexp.MustCompile.
 func MustNew[Args any](name, description string, readOnly bool, run func(ctx context.Context, args Args) (string, error)) Tool {
+	if !toolName.MatchString(name) {
+		panic(fmt.Sprintf("tool %q: a name is 1 to 64 letters, digits, _ and -", name))
+	}
+	if strings.TrimSpace(description) == "" {
+		panic(fmt.Sprintf("tool %q: it has no description", name))
+	}
 	params, schema, err := schemaFor[Args]()
 	if err != nil {
 		panic(fmt.Sprintf("tool %q: %v", name, err))
@@ -84,18 +102,29 @@ func (t typedTool[Args]) Name() string                   { return t.name }
 func (t typedTool[Args]) Spec() responses.ToolUnionParam { return t.spec }
 func (t typedTool[Args]) ReadOnly() bool                 { return t.readOnly }
 
-// Validate checks the arguments against the schema sent to the model: a JSON object with the required fields.
+// Validate checks that Run could read the arguments: they fit the schema sent to the model, which asks for the
+// required fields, and name no other field.
 func (t typedTool[Args]) Validate(arguments string) error {
+	_, err := t.check(arguments)
+	return err
+}
+
+func (t typedTool[Args]) check(arguments string) (Args, error) {
 	var instance any = map[string]any{}
 	if arguments != "" {
 		if err := json.Unmarshal([]byte(arguments), &instance); err != nil {
-			return fmt.Errorf("not valid JSON: %w", err)
+			var none Args
+			return none, fmt.Errorf("invalid arguments: not valid JSON: %w", err)
 		}
 	}
-	return t.schema.Validate(instance)
+	if err := t.schema.Validate(instance); err != nil {
+		var none Args
+		return none, fmt.Errorf("invalid arguments: %w", err)
+	}
+	return decode[Args](arguments)
 }
 
-func (t typedTool[Args]) Run(ctx context.Context, arguments string) (string, error) {
+func decode[Args any](arguments string) (Args, error) {
 	var args Args
 	if arguments != "" {
 		// Unknown fields are rejected so the model learns about a misspelt argument instead of silently
@@ -103,8 +132,16 @@ func (t typedTool[Args]) Run(ctx context.Context, arguments string) (string, err
 		dec := json.NewDecoder(strings.NewReader(arguments))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&args); err != nil {
-			return "", fmt.Errorf("invalid arguments: %w", err)
+			return args, fmt.Errorf("invalid arguments: %w", err)
 		}
+	}
+	return args, nil
+}
+
+func (t typedTool[Args]) Run(ctx context.Context, arguments string) (string, error) {
+	args, err := decode[Args](arguments)
+	if err != nil {
+		return "", err
 	}
 	return t.run(ctx, args)
 }

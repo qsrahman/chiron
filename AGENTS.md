@@ -8,7 +8,7 @@ Read [PLAN.md](PLAN.md) first for goals, decisions and the phase table.
 cmd/chiron/     main: flags, wiring, -p mode
 internal/config/    config file, env and flag precedence
 internal/agent/     loop, events, history, system prompt (no UI imports)
-internal/tools/     Tool interface, MustNew, Registry, the todo list and its tool (other built-in tools are added from Phase 5)
+internal/tools/     Tool interface, MustNew, Registry, the todo list and its tool, the file tools (descriptions in descriptions/*.md)
 internal/tui/       Bubble Tea chat UI (model, theme, layout, cards, chrome; golden tests in testdata/)
 internal/mcp/       MCP servers adapted to tools.Tool: connect, adapter, results, transports (Phase 4b)
 internal/session/   saved conversations: private files, atomic writes, list, load and prune (Phase 9b)
@@ -111,8 +111,9 @@ text from a redraw, no leftover stand-in character, no banner.
   with `Model.card` (`cards.go`); anything that rewrites `entries` must keep `card` valid (`/clear` resets it).
 - **Approvals.** Every call to a tool whose `ReadOnly()` is false goes through `Agent.approve` (`approve.go`)
   unless `Settings.AutoApprove` or a session grant covers it. A tool may implement `tools.Describer` (summary,
-  details, grant key) and `tools.Validator`; `MustNew` tools validate against their schema, and an invalid call is
-  answered without asking. The TUI shows the details with `escape`, never `sanitize`: the user must see exactly what
+  details, grant key, whether the details are a diff) and `tools.Validator`, whose error text is what the model reads
+  (argument errors start `invalid arguments:`); `MustNew` tools validate against their schema and refuse unknown
+  fields, and an invalid call is answered without asking. The TUI shows the details with `escape`, never `sanitize`: the user must see exactly what
   runs. Tests that are not about approval use `testSettings`, which allows every call.
 - **Todo list.** `tools.TodoList` holds the model's checklist; the `todo` tool is `Trusted` (never asks) and not read-only
   (so calls run in order, with no lock), and reads its own arguments, ignoring unknown fields. The `Agent` owns the list:
@@ -121,7 +122,19 @@ text from a redraw, no leftover stand-in character, no banner.
   `persist`/`Resume` save and restore it (`Reset` clears it). Build registries with `RegistryFor`, not `NewRegistry`.
 - **Read-only tools run concurrently; mutating tools run alone, in model order.** Mark a tool read-only only if
   it cannot change anything outside the process.
-- **File tools are confined to the working directory tree.**
+- **File tools are confined** to the working directory and the temporary directory by `os.Root` (`roots.go`). A tool
+  that takes a path turns it into a `location` with `roots.find` and uses only the root's methods on it; it never opens
+  `location.abs` with the `os` package. Only regular files are opened (`Files.open`: a named pipe would block for ever),
+  and a change never goes through a symlink in the last place of the path.
+- **What a prompt shows is what is done.** `write_file` and `edit_file` build a `change` without writing (`plan`), which
+  `Validate` (refuse before asking), `Describe` (the diff) and `Run` (apply) share. `Run` plans again, since the file
+  may have changed while the user was asked.
+- **What was read** is `Files.seen` (path with symlinks followed, to time and size). A new tool that shows file content
+  records it; `Forget` (`tools.Forgetter`) is called when the conversation is replaced (`/reset`, a resume).
+- **A tool result keeps under 20 KiB** by itself (`read_file` caps at 16,000 bytes), so its footer survives; a test in
+  `internal/agent/files_test.go` proves it.
+- **Evaluation on real models:** `TestRealAPIFileTools` and `TestRealAPIFileToolsComparisons` (integration tag) run the
+  scenarios of PLAN.md section 5.7; run them after changing a tool description or the prompt's rules about tools.
 - **`agent.Send` contract:** the caller must read the returned channel until it closes (the last event is `Done`
   or `Error`); cancel the context to stop early. History changes only when a turn succeeds.
 - **TUI conventions.** Bubble Tea copies the model on every `Update`, so keep it a plain value: no

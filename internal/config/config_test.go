@@ -150,19 +150,21 @@ func TestResolvePrecedence(t *testing.T) {
 		flags  Flags
 		want   Config
 	}{
-		{"defaults only", File{}, "", Flags{}, Config{Sessions: true, Model: DefaultModel, Streaming: true}},
+		{"defaults only", File{}, "", Flags{}, Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, Streaming: true}},
 		{"file wins over default", file, "", Flags{},
-			Config{Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low"}},
+			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low"}},
 		{"the key from the environment wins over the file", file, "env-key", Flags{},
-			Config{Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "env-key", ReasoningEffort: "low"}},
+			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "env-key", ReasoningEffort: "low"}},
 		{"flags win over the file", file, "", Flags{Model: "flag-model", BaseURL: "flag-url", ReasoningEffort: "high", Streaming: new(true)},
-			Config{Sessions: true, Model: "flag-model", BaseURL: "flag-url", APIKey: "file-key", ReasoningEffort: "high", Streaming: true}},
+			Config{BuiltinTools: true, Sessions: true, Model: "flag-model", BaseURL: "flag-url", APIKey: "file-key", ReasoningEffort: "high", Streaming: true}},
 		{"sessions can be turned off in the file", File{Sessions: new(false)}, "", Flags{},
-			Config{Model: DefaultModel, Streaming: true}},
+			Config{BuiltinTools: true, Model: DefaultModel, Streaming: true}},
+		{"the built-in tools can be turned off in the file", File{BuiltinTools: new(false)}, "", Flags{},
+			Config{Sessions: true, Model: DefaultModel, Streaming: true}},
 		{"default leaves the effort out", file, "", Flags{ReasoningEffort: "default"},
-			Config{Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key"}},
+			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key"}},
 		{"streaming defaults to true when only the effort is set", File{ReasoningEffort: "none"}, "", Flags{},
-			Config{Sessions: true, Model: DefaultModel, ReasoningEffort: "none", Streaming: true}},
+			Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, ReasoningEffort: "none", Streaming: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

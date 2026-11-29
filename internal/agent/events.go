@@ -51,6 +51,7 @@ type ApprovalRequested struct {
 	Details  string // what is about to happen; may hold any character, so show it with care
 	GrantKey string // what Allow for session covers besides the tool; empty covers the tool
 	Source   string // where the tool comes from when it is not built in, for the user to judge; may be empty
+	Diff     bool   // Details holds a unified diff
 	Reply    chan<- Decision
 }
 

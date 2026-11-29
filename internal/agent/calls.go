@@ -120,7 +120,7 @@ func (a *Agent) execute(ctx context.Context, call responses.ResponseFunctionTool
 	// A call that could not run is answered before the user is asked about it.
 	if v, ok := tool.(tools.Validator); ok {
 		if err := v.Validate(call.Arguments); err != nil {
-			return failure("error: invalid arguments: " + err.Error())
+			return failure("error: " + err.Error())
 		}
 	}
 	if !tool.ReadOnly() {

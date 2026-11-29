@@ -142,7 +142,7 @@ synthetic messages. Real-API checks are manual and documented in the README.
 - **Non-interactive mode:** with `-p` nobody can answer, so a mutating call is denied with the usual denial text unless
   `--yes` was given, which allows every call for that run. There is no per-tool list.
 - **Grants last until the program exits** and survive `/reset` (a reset clears context, not permissions). There is no
-  `auto_approve` list for built-in tools yet; it arrives with the tools in Phase 5 (MCP's `auto_approve` is in 4b.1).
+  `auto_approve` list for built-in tools (section 6: approval is not configurable); MCP has its own (4b.1).
 - **What the user approves is what runs:** `Details` is shown without the usual sanitising: control characters appear as
   visible escapes (`\x1b`, `\r`), long details are never cut (the modal scrolls) and a size line says how big they are.
   The denial text is fixed; there is no note to the model.
@@ -354,12 +354,12 @@ From muagent's `commands.py`, the completer in `repl.py` and `tests/test_command
 ## 5. Tools (v1)
 
 Revised twice after ergane, a sibling project: first from its tools plan (drawn from opencode, pi, codex and
-workshop-mcp), then from what it learned by building the tools and evaluating them on real models (section 9.5), with its later fixes added (9.6). Only
-`todo` is built here; the rest is the plan for Phases 5 to 8.
+workshop-mcp), then from what it learned by building the tools and evaluating them on real models (section 9.5), with its later fixes added (9.6).
+`todo` and the file tools (`read_file`, `write_file`, `edit_file`) are built; the rest is the plan for Phases 6 and 8.
 
 | Tool | Read-only | Notes |
 |---|---|---|
-| `read_file` | yes | A text file only (UTF-8, no NUL byte; a directory or a binary file is an error that says what to use: `shell` with `ls` for a directory). Lines as they are, without numbers (section 5.7 compares the two before this is final); `offset` and `limit`; the output is cut by size (about 16,000 characters, not by a fixed number of lines) with a footer that names the offset to continue from; a line is cut at 10,000 characters; a missing path suggests the nearest name. |
+| `read_file` | yes | A text file only (UTF-8, no NUL byte; a directory or a binary file is an error that says what to use: a shell command such as `ls` for a directory). Each line starts with its number as `12\| ` (decided by the comparison of section 5.10); `offset` and `limit`; the output is cut by size (about 16,000 characters, not by a fixed number of lines) with a footer that names the offset to continue from; a line is cut at 10,000 characters; a missing path suggests the nearest name. |
 | `write_file` | no | Create or overwrite; parent directories are created; refuses a symlink, a directory or another file that is not regular; over an existing file it needs a read of that file in this session and fails if the file changed since (creating a file, or writing or editing one already read, updates what was seen; section 5.9). The model reads one line back; the diff goes to the approval prompt. |
 | `edit_file` | no | One change per call: `path`, `old_text`, `new_text`, `replace_all`. Exact match, then normalized (section 5.3). No read is required first: finding `old_text` shows the model knows that text. A call that cannot succeed is refused before the user is asked. The model reads one line back (`Edited path (2 replacements)`). |
 | `shell` | no | `command`, `cwd`, `timeout_s`; one fresh process per call (section 5.4). |
@@ -664,6 +664,42 @@ same definition was filled in validly 0 of 8 times with `["null","array"]` and 8
 one type (arguments are still checked against the library's schema). Check each new built-in's definition on a real
 model, not only its Go test.
 
+### 5.10 Phase 5 as built, and its evaluation (2026-11-29)
+
+Where the build settled what sections 5.1 to 5.3 left open:
+
+- **The prompt of a new file** shows all of its content as added lines (section 4.5: details are never cut).
+- **Line endings in a diff:** where both sides use CRLF throughout, the `\r` are not shown; any difference in line
+  endings is.
+- **What counts as read** is any part of a file that was shown. `/reset` and a resume, in the running program too,
+  forget it. A file is compared by modification time and size.
+- **Paths:** only `~` and `~/` are expanded. A symlink that is the last part of a path is refused by both writing tools.
+- **`write_file` refuses** a call that would leave the file as it is.
+- **Close names and lines** are found by the share of character pairs two texts have in common (standard library only).
+
+Evaluation (`TestRealAPIFileTools`), on `gemma4:31b-cloud` only; no run on an OpenAI model yet. The shell and the web
+fetch were stand-ins that run nothing.
+
+| Finding | Result |
+|---|---|
+| `new_text` without the lines of `old_text` that were to stay, which deleted them | 2 of 5 right at first; 10 of 10 after the description said that `new_text` replaces all of `old_text` |
+| Plain lines, no numbers | `path:line` wrong in 5 of 5 (off by 2 to 4 lines) |
+| Numbers followed by a tab | `path:line` right; the model copied the tab into `old_text`, and no edit run of 5 was free of failed calls |
+| Numbers as `12\| ` (adopted) | `path:line` 10 of 10; edits 10 of 10, tab and space indentation |
+| "Change `retries = 3` to `retries = 5`", two such lines | **open:** `replace_all` in 10 of 10, although the description says to ask when it is unclear (9 of 10 and 1 of 10 in two runs; 5 of 5 before that wording) |
+| Read, list, paths outside the roots, instructions in a file, the end of a 26 KB file, a short summary | all passed (10 of 10) |
+| Show a file | 10 of 10; the baseline without the new prompt rule also passed 5 of 5, so no effect was measured on this model |
+
+Not evaluated, since they need the real shell: `cwd` instead of `cd x &&`, no dev server, and the scratch script
+(Phase 6).
+
+Size: in an empty directory the instructions and tool definitions are about 2,369 tokens with the built-in tools and
+`todo`, and about 675 without any tool (3.6% and 1% of the default budget).
+
+Live check: `file_tools` was added to `e2e/live.py` (the dialog shows a coloured diff, an allowed write reaches the
+disk, a read does not ask, a denied edit changes nothing), and `compact` runs with `--no-builtin`, since the
+definitions no longer fit its small budget. The other 22 scenarios passed in the same full run.
+
 ## 6. Configuration
 
 ```json
@@ -707,7 +743,7 @@ model, not only its Go test.
   per prompt, default 25, replaces the fixed constant; removed after v0.10.0, see 4.2) and `streaming` (default true; false makes one non-streaming
   request, for servers with broken SSE).
 - `allow_private_fetch` (planned with Phase 8): `true` lets `web_fetch` reach loopback and private addresses.
-- `builtin_tools` (planned with Phase 5): a boolean, `true` by default; `false` leaves the built-in tools out (`todo` still comes with any other tool), and the flag
+- `builtin_tools` (Phase 5): a boolean, `true` by default; `false` leaves the built-in tools out (`todo` still comes with any other tool), and the flag
   `--no-builtin` does the same for one run.
 - Each `mcpServers` entry may list `"auto_approve": ["tool", ...]`, or give `true` for every tool of the server (those it
   adds later too): tools of that server that never prompt (names as
@@ -738,7 +774,7 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
 | 4a.2 (done, v0.4.1) | Queue and expandable cards. **Queue:** Enter while a turn runs adds the prompt to a list shown above the input; the next is sent when a turn ends without error; Ctrl-C cancels the turn and drops the queue (the UI says how many were dropped); after a turn that fails on its own the queue is held, a notice says N prompts are waiting and nothing is sent until the next Enter; Up on an empty input pulls the last queued prompt back into the input. Commands are still refused while a turn runs and are never queued. **Cards:** Tab / Shift+Tab select a card when the input is empty, Enter or Space toggle 5 lines versus the whole result, Esc returns to typing; the viewport scrolls so the selected card stays visible. | Queued prompts run in order; an error holds the queue and Ctrl-C drops it; Up returns the last queued prompt; cards expand and collapse and the selected one stays in view; golden tests for the queue and an expanded card. Tagged v0.4.1. |
 | 4b.1 (done, v0.5.0) | MCP client, first part (section 4.6). `mcpServers` config typed and validated (`command`/`args`/`env` or `url`/`headers`, `enabled`, `auto_approve`; the other fields arrive in 4b.2 and are an unknown key until then), strict `${VAR}` expansion, URL and redirect checks, parallel background connect with a shared 10 s deadline (a server that misses it stays out until 4b.2's `/reconnect`), stdio and streamable HTTP transports, private stderr logs, tool adapter with unique names and its own approval prompt (server, tool, arguments, where the server runs), result mapping, the central output cap, `server → tool` cards, a startup status line per server and a count in the header, parallel shutdown, and `--no-mcp`. Registry and instructions are built when the connect finishes and handed to the agent (`SetTools`, between turns). `-p` waits for the servers. | A real stdio server and an httptest HTTP server both work, including headers; an unapproved MCP call asks and an `auto_approve`d one does not; Allow for session covers the tool; a cross-origin redirect does not carry headers; a failing or slow server is reported and does not stop the agent; no secret appears in errors, logs or status; `--no-mcp` starts nothing; golden tests for the startup status and the MCP prompt. Tagged v0.5.0. |
 | 4b.2 (done, v0.5.1) | MCP client, second part. Restart after a lost connection (3 per session; the call that found it dead fails and is not repeated), `/servers` (state, tool count, hidden-tool count, token cost of the definitions, log path) and `/reconnect [name]` (waits for background startup before deciding what failed, applies its change between turns through `SetTools`, and is how a late or failed server joins), the `tools` allow-list and `instructions` options. | A killed server is restarted by the next call (at most 3 times); `/reconnect` adds a server that missed the deadline and takes effect at the next turn; `tools` rejects a name the server lacks; `instructions` appear in the system prompt framed as notes from the server; golden tests for `/servers`. Tagged v0.5.1. |
-| 5 (next) | In steps, each its own commit, each with its tests and a mutation check. **5a** the confinement helper on `os.Root` (working and temp directories) with its tests (section 5.7). **5b** `read_file` and the switch (`builtin_tools`, `--no-builtin`: `main` leaves the built-ins out of the list it gives `Agent.RegistryFor`, which still adds `todo` next to any other tool). **5c** the approval preview (`Describer.Details` as a diff that is the edit that is done), then `write_file` (read-before-write, modified-since-read) and `edit_file` (exact then normalized, refused before asking when it cannot succeed). Tool descriptions live in embedded `.md` files and follow section 5.8; `MustNew` checks names and descriptions (5.1). **5d** the real-model evaluation of 5.7, with the prompt rules for showing a file in full and for scratch scripts, and the line-number comparison. | Reads work and run in parallel; mutations go through the approval prompt with a diff; an overwrite without a prior read or after an outside change, and an edit with no or an ambiguous match, fail cleanly; paths outside the roots are rejected; footers survive the output cap; the 5.7 scenarios pass on the models in use. |
+| 5 (built, not released; one scenario open, section 5.10) | In steps, each its own commit, each with its tests and a mutation check. **5a** the confinement helper on `os.Root` (working and temp directories) with its tests (section 5.7). **5b** `read_file` and the switch (`builtin_tools`, `--no-builtin`: `main` leaves the built-ins out of the list it gives `Agent.RegistryFor`, which still adds `todo` next to any other tool). **5c** the approval preview (`Describer.Details` as a diff that is the edit that is done), then `write_file` (read-before-write, modified-since-read) and `edit_file` (exact then normalized, refused before asking when it cannot succeed). Tool descriptions live in embedded `.md` files and follow section 5.8; `MustNew` checks names and descriptions (5.1). **5d** the real-model evaluation of 5.7, with the prompt rules for showing a file in full and for scratch scripts, and the line-number comparison. | Reads work and run in parallel; mutations go through the approval prompt with a diff; an overwrite without a prior read or after an outside change, and an edit with no or an ambiguous match, fail cleanly; paths outside the roots are rejected; footers survive the output cap; the 5.7 scenarios pass on the models in use. |
 | 6 | `shell` as in section 5.4: every command asks, stdin closed, process-group stop on timeout and cancel, runaway output stopped, `OPENAI_API_KEY` removed from the environment, head and tail of long output with the whole saved to a file in the temp directory and named in the note. No background jobs in v1. | A hung command is killed on cancel and the loop recovers, also when a child left the process group; long output keeps its start and its end and names the file with all of it; `printenv` shows no `OPENAI_API_KEY`. |
 | 7 (done after v0.9.0) | `todo` (states pending/in_progress/completed, at most one in_progress, shown in the TUI). The list lives on the agent and is saved in the session file; it is not rebuilt from the history, because earlier turns keep only their messages and a summary drops more. `ask_user`, once part of this phase, is not in v1 (section 9.6) | See section 4.9. |
 | 8 | In steps. **8a** `web_fetch` as in section 5.5 (asks, host grants, a URL the user typed needs no question, SSRF-safe with `code.dny.dev/ssrf` as the dialer's `Control`, no proxy, loopback and private addresses refused unless `allow_private_fetch`, type checked before the body is read, paged). **8b** `web_search` (keyless DuckDuckGo, best effort, asks, a block said aloud). | Redirects and size limits are enforced; an address that resolves to a private range is refused; binary and non-HTML are handled; a fake server serves HTML, JSON, binary, a redirect to a private address and an oversized body; the search tests of 5.7 pass; one real fetch and one real search by hand, since the tests use fakes. |

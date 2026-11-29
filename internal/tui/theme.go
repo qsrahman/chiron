@@ -90,6 +90,8 @@ type styles struct {
 
 	modal, button, buttonSelected lipgloss.Style
 
+	diffAdd, diffDelete, diffHunk lipgloss.Style
+
 	inputBox, inputBoxBusy lipgloss.Style
 	prompt, promptBusy     lipgloss.Style
 	help                   help.Styles
@@ -130,6 +132,9 @@ func newStyles(t theme) styles {
 		modal:          box.BorderForeground(t.primary).Padding(1, 1),
 		button:         lipgloss.NewStyle().Padding(0, 1).Foreground(t.subtle),
 		buttonSelected: lipgloss.NewStyle().Padding(0, 1).Bold(true).Background(t.primary).Foreground(t.onAccent),
+		diffAdd:        fg(t.success),
+		diffDelete:     fg(t.danger),
+		diffHunk:       fg(t.info),
 		inputBox:       box.BorderForeground(t.primary),
 		inputBoxBusy:   box.BorderForeground(t.muted),
 		prompt:         fg(t.primary).Bold(true),

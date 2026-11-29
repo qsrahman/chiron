@@ -1,0 +1,30 @@
+ chiron  /work/demo on main                                                              test-model
+ ──────────────────────────────────────────────────────────────────────────────────────────────────
+ ┃ change it
+
+   ⠋ edit_file  main.go (new_text=    new(), old_text=    old())
+
+   ⠋ Worki╭──────────────────────────────────────────────────────────────────────────────╮
+          │                                                                              │
+          │ Approval needed                                                              │
+          │ Edit main.go (1 replacement)                                                 │
+          │                                                                              │
+          │ /work/main.go                                                                │
+          │ @@ -1,3 +1,3 @@                                                              │
+          │  func main() {                                                               │
+          │ -    old()                                                                   │
+          │ +    new()                                                                   │
+          │  }                                                                           │
+          │ 63 bytes, 6 lines                                                            │
+          │                                                                              │
+          │  Allow   Allow for session   Deny                                            │
+          │ For the session: every call to edit_file                                     │
+          │                                                                              │
+          ╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ ❯ Ask anything, or /help for commands...                                                       │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+  y allow · s allow for session · n deny · ←/→ choose · enter confirm

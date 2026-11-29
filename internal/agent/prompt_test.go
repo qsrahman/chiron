@@ -81,6 +81,28 @@ func TestInstructionsIncludeProjectFile(t *testing.T) {
 	}
 }
 
+// Both rules came from runs on real models: asked to show a file, a model gave an excerpt because it was told not to
+// paste long output; and a scratch directory was made inside the project.
+func TestThePromptWithToolsSaysHowToShowAFileAndWhereScratchScriptsGo(t *testing.T) {
+	rules := []string{showInFullRule, scratchRule}
+	for _, hasTools := range []bool{true, false} {
+		out, err := BuildInstructions(context.Background(), plainDir(t), fixedNow, hasTools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rule := range rules {
+			if strings.Contains(out, rule) != hasTools {
+				t.Errorf("tools = %v: the rule %q is there: %v", hasTools, rule, !hasTools)
+			}
+		}
+	}
+}
+
+const (
+	showInFullRule = "show it in full in your reply, after reading all of it"
+	scratchRule    = "make a new directory in the system's temporary location (for example with `mktemp -d`), never in the project"
+)
+
 func TestLargeProjectFileIsCut(t *testing.T) {
 	dir := plainDir(t)
 	big := strings.Repeat("x", projectFileLimit) + "TAIL-MARKER"

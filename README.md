@@ -1,13 +1,14 @@
 # chiron
 
-A terminal AI coding agent in Go. It uses the OpenAI Responses API and a Bubble Tea TUI. It works on your machine
-through MCP servers you configure, and keeps its own todo list; built-in file, shell and web tools are planned.
+A terminal AI coding agent in Go. It uses the OpenAI Responses API and a Bubble Tea TUI. It reads, writes and edits
+files on your machine with its own tools, takes more tools from MCP servers you configure, and keeps its own todo
+list; built-in shell and web tools are planned.
 
-> **Status: v0.13.0.** You can chat with the model in a terminal UI or send a single prompt from the command line,
-> give it tools by configuring MCP servers (every call asks for your approval unless you allow it), resume and manage
-> saved sessions, and watch the model's todo list. The built-in file, shell and web tools are the next
-> phases (see [PLAN.md](PLAN.md)): until then, without MCP servers, the model cannot touch your files. This README is
-> updated as each phase lands.
+> **Status: v0.13.0, plus the built-in file tools (not released yet).** You can chat with the model in a terminal UI or
+> send a single prompt from the command line, let it read and change files in the directory you start it in (every
+> change asks for your approval), give it more tools by configuring MCP servers, resume and manage saved sessions, and
+> watch the model's todo list. The built-in shell and web tools are the next phases (see [PLAN.md](PLAN.md)): until
+> then it runs no commands without an MCP server. This README is updated as each phase lands.
 
 ## Requirements
 
@@ -66,6 +67,33 @@ and the old list stays. The tool never asks for approval, since it changes nothi
 - **Sessions:** the list is saved with the session and comes back with `--resume` and the `/sessions` picker. `/reset`
   clears it; `/undo` and `/retry` leave it as it is, as they leave changed files.
 
+## File tools
+
+Three tools are built in. They are on by default; `"builtin_tools": false` in the config file, or `--no-builtin` for one
+run, leaves them out. Run chiron in a project directory: they reach everything under the directory you start it in.
+
+| Tool | Asks first | What it does |
+| --- | --- | --- |
+| `read_file` | no | Returns a text file's lines, each as `12\| text` with its number, about 16,000 characters at a time; the last line of a partial result names the line to continue from. `offset` and `limit` pick a range. A line over 10,000 bytes is cut. |
+| `write_file` | yes | Creates a file (and missing directories) or replaces one. Replacing needs the file to have been read in this session and to be unchanged since. |
+| `edit_file` | yes | Replaces one piece of text, or every occurrence with `replace_all`. |
+
+- **Where:** only inside the working directory and the system's temporary directory (`$TMPDIR`; on macOS that is not
+  `/tmp`). `..`, and symlinks that lead out, are refused, and so is a symlink with an absolute target even when it stays
+  inside. Nothing inside those two directories is hidden: if you start chiron in your home directory, `read_file`,
+  which does not ask, can read your config file with its API key, and anything else there.
+- **The question shows the change** as a unified diff under the file's full path, with added and removed lines coloured.
+  A call that cannot succeed (text that is not found or is found twice, a file that was not read) is answered with the
+  reason and never asks.
+- **Matching:** `edit_file` looks for the text exactly. Failing that it compares whole lines, ignoring trailing white
+  space and the difference between typographic and plain quotes, dashes and spaces. When nothing matches, the model is
+  shown the closest lines of the file.
+- **What is kept:** a replaced file keeps its permissions, CRLF line endings (`edit_file`) and byte order mark. It is
+  written to a temporary file first and renamed over the old one, so a failed write leaves the old content. Hard links
+  to it and extended attributes are not carried over. Files over 8 MiB are not edited.
+- **Not through symlinks:** `write_file` and `edit_file` refuse a path that is itself a symlink.
+- **What counts as read:** reading any part of a file, or creating it. `/reset` and resuming a session forget it.
+
 ## Queue and tool cards
 
 While the model works you can keep typing: Enter adds the prompt to a list above the input (the next three are
@@ -94,7 +122,8 @@ second after the dialog opens are ignored (Ctrl-C excepted), so a prompt that ap
 answered by a stray letter.
 
 With `-p` nobody can answer, so calls that would ask are denied (a notice goes to stderr) unless you pass `--yes`,
-which allows every call for that run. No built-in tool can change anything yet; they arrive in Phase 5.
+which allows every call for that run. For `write_file` and `edit_file` the details are a diff (see
+[File tools](#file-tools)); allow for session covers every later call of that tool. `read_file` never asks.
 
 ## MCP servers
 
@@ -156,7 +185,7 @@ and prints failures to stderr. `--no-mcp` starts none.
 Every session starts with a built-in system prompt (guidance on how to work and communicate), the project's
 `AGENTS.md` (or, failing that, a `CLAUDE.md`) from the working directory if it has one, cut at 32 KB, and last an
 environment block: working directory, platform, today's date and the git branch and state. The prompt talks about
-tools only when the model has some: with none (the case without MCP servers) it says plainly that it has none,
+tools only when the model has some: with none (built-in tools off and no MCP server) it says plainly that it has none,
 because tool language in such a prompt makes some models type tool calls as text or answer nothing.
 
 ## When things go wrong
@@ -262,6 +291,7 @@ chiron [options]
 | `--resume [id]` | | Resume the latest saved conversation of this directory, or the one named `id` (or the only one whose name starts with it). `--resume id` and `--resume=id` both work. With `-p` the session is continued but not added to. |
 | `--no-save` | | Do not save this conversation. |
 | `--no-mcp` | | Start none of the MCP servers of the config file. |
+| `--no-builtin` | | Leave out the built-in file tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
 | `--version` | | Print the version and exit. |
 
@@ -298,6 +328,7 @@ Every key is optional. A complete example:
   "max_context_tokens": 65536,
   "auto_compact": false,
   "sessions": true,
+  "builtin_tools": true,
   "mcpServers": {
     "context7": {
       "url": "https://mcp.context7.com/mcp",
@@ -330,6 +361,7 @@ Every key is optional. A complete example:
 | `max_context_tokens` | integer | `65536` | The conversation budget: when it is exceeded, old tool output is shortened (see "Context budget"). Negative is an error. |
 | `auto_compact` | bool | `false` | Summarise old turns by itself when the budget is still exceeded. `/compact` does it on demand. |
 | `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing, like `--no-save`. |
+| `builtin_tools` | bool | `true` | Offer the built-in [file tools](#file-tools). Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -431,13 +463,15 @@ atomically: a failed write leaves the previous one. A conversation that never go
 
 ## Safety
 
-Today every MCP tool call asks for approval (see [Approvals](#approvals)) unless the server's tool is in its
-`auto_approve` list, and a server you start can do whatever its program can do, with the environment of chiron: review
-what you configure. The todo tool never asks, since it changes nothing outside chiron.
+Every file write, file edit and MCP tool call asks for approval (see [Approvals](#approvals)), unless you allowed the
+tool for the session, passed `--yes`, or listed an MCP tool in its server's `auto_approve`. Reading a file does not
+ask: the [file tools](#file-tools) are confined to the working and temporary directories, and nothing inside them is
+hidden. What `read_file` returns goes to the model's server. A server you start can do whatever its program can do,
+with the environment of chiron: review what you configure, and note that an MCP tool in `auto_approve` that reaches
+the network could send what was read elsewhere. The todo tool never asks, since it changes nothing outside chiron.
 
-Planned with the built-in tools: every file write, file edit and shell command asks for approval, with an option to
-always allow a tool for the current session. File tools will only reach paths inside the working directory. Shell
-commands will not be sandboxed, so review them before approving.
+Planned with the built-in shell tool: every command asks for approval. Shell commands will not be sandboxed, so review
+them before approving.
 
 ## Development
 

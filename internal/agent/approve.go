@@ -28,7 +28,7 @@ func (a *Agent) approve(ctx context.Context, tool tools.Tool, call responses.Res
 	}
 
 	reply := make(chan Decision, 1)
-	events <- ApprovalRequested{CallID: call.CallID, Tool: call.Name, Summary: p.Summary, Details: p.Details, GrantKey: p.GrantKey, Source: p.Source, Reply: reply}
+	events <- ApprovalRequested{CallID: call.CallID, Tool: call.Name, Summary: p.Summary, Details: p.Details, GrantKey: p.GrantKey, Source: p.Source, Diff: p.Diff, Reply: reply}
 	select {
 	case d := <-reply:
 		if d == AllowSession {

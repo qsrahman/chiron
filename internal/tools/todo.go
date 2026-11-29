@@ -204,8 +204,10 @@ func parseTodoArgs(arguments string) ([]TodoItem, error) {
 
 // Validate refuses a call that cannot change the list, with the reason, before it runs.
 func (todoTool) Validate(arguments string) error {
-	_, err := parseTodoArgs(arguments)
-	return err
+	if _, err := parseTodoArgs(arguments); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	return nil
 }
 
 // Run replaces the list and answers with the summary.

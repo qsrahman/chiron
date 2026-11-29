@@ -4,6 +4,19 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Built-in file tools: `read_file` (never asks), `write_file` and `edit_file` (ask first, showing a coloured diff).
+  They reach only the working directory and the system's temporary directory. Overwriting a file needs a read of it in
+  this session; a change that cannot succeed is refused without asking.
+- `builtin_tools` in the config file (default `true`) and `--no-builtin` leave the built-in tools out.
+- The system prompt says to show a file, a command's output or a page in full when asked, and where scratch scripts go.
+
+### Changed
+
+- **The model can now read your files without MCP servers.** Start chiron in a project directory, or switch the tools
+  off.
+
 ## [0.13.0] - 2026-11-29
 
 ### Added

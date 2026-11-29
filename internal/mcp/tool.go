@@ -82,11 +82,11 @@ func (t *tool) Spec() responses.ToolUnionParam {
 func (t *tool) Validate(arguments string) error {
 	args, err := parseArguments(arguments)
 	if err != nil {
-		return err
+		return fmt.Errorf("invalid arguments: %w", err)
 	}
 	for _, key := range t.required {
 		if _, ok := args[key]; !ok {
-			return fmt.Errorf("the required argument %q is missing", key)
+			return fmt.Errorf("invalid arguments: the required argument %q is missing", key)
 		}
 	}
 	return nil

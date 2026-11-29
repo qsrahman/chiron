@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/qsrahman/chiron/internal/agent"
 	"github.com/qsrahman/chiron/internal/config"
 	"github.com/qsrahman/chiron/internal/mcp"
+	"github.com/qsrahman/chiron/internal/tools"
 	"github.com/qsrahman/chiron/internal/tui"
 )
 
@@ -37,10 +39,11 @@ func startMCP(ctx context.Context, cfg config.Config, disabled bool) *mcp.Hub {
 // mcpControl connects the MCP servers to the agent and to the commands of the UI. The agent must be idle whenever
 // it acts: nothing is sent before the first connect is done, and commands run only between turns.
 type mcpControl struct {
-	ctx     context.Context
-	hub     *mcp.Hub
-	agent   *agent.Agent
-	workDir string
+	ctx      context.Context
+	hub      *mcp.Hub
+	agent    *agent.Agent
+	workDir  string
+	builtins []tools.Tool // offered whatever the servers do
 }
 
 // connect waits for the servers to start and gives the agent their tools.
@@ -72,14 +75,18 @@ func (c *mcpControl) Reconnect(name string) tui.Startup {
 // apply builds the registry and the instructions from the servers as they are now, hands them to the agent, and
 // says how each server is doing.
 func (c *mcpControl) apply() tui.Startup {
-	list, notes := c.hub.Tools(nil) // there are no built-in tools yet to clash with
+	var taken []string
+	for _, t := range c.builtins {
+		taken = append(taken, t.Name())
+	}
+	list, notes := c.hub.Tools(taken)
 
 	startup := tui.Startup{Notes: notes, Status: c.status()}
 	for _, info := range c.List() {
 		startup.Servers = append(startup.Servers, [2]string{info.Name, info.Describe()})
 	}
 
-	registry, err := c.agent.RegistryFor(list...) // adds the todo tool when there is another tool
+	registry, err := c.agent.RegistryFor(slices.Concat(c.builtins, list)...) // adds the todo tool when there is another tool
 	if err != nil {
 		startup.Notes = append(startup.Notes, "MCP tools are not available: "+err.Error())
 		return startup

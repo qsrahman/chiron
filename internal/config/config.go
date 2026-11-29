@@ -51,6 +51,9 @@ type File struct {
 	// that off.
 	Sessions *bool `json:"sessions"`
 
+	// BuiltinTools defaults to true; false leaves the built-in tools out.
+	BuiltinTools *bool `json:"builtin_tools"`
+
 	// MCPServers are the MCP servers to start, by name.
 	MCPServers map[string]MCPServer `json:"mcpServers"`
 }
@@ -159,6 +162,7 @@ type Config struct {
 	MaxContextTokens int // 0 means the agent's default
 	AutoCompact      bool
 	Sessions         bool
+	BuiltinTools     bool
 
 	MCPServers map[string]MCPServer
 }
@@ -271,6 +275,7 @@ func Resolve(file File, path string, apiKeyEnv string, flags Flags) (Config, err
 		MaxContextTokens: file.MaxContextTokens,
 		AutoCompact:      file.AutoCompact,
 		Sessions:         file.Sessions == nil || *file.Sessions,
+		BuiltinTools:     file.BuiltinTools == nil || *file.BuiltinTools,
 	}, nil
 }
 

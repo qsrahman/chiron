@@ -13,10 +13,21 @@ import (
 func (a *Agent) Reset() {
 	a.history.reset()
 	a.todos.Clear()
+	a.forgetSeen()
 	a.lastInput = 0
 	a.summaryFailures = 0
 	if a.saving != nil {
 		a.saving.id, a.saving.title = "", "" // the old file stays; the next conversation gets its own
+	}
+}
+
+// forgetSeen tells the tools that the conversation which saw things is gone.
+func (a *Agent) forgetSeen() {
+	for _, name := range a.tools.Names() {
+		tool, _ := a.tools.Get(name)
+		if f, ok := tool.(tools.Forgetter); ok {
+			f.Forget()
+		}
 	}
 }
 

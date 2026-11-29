@@ -54,6 +54,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// Two flags make a three-state setting: not given, on, off.
 	noMCP := flags.Bool("no-mcp", false, "do not start the MCP servers of the config file")
 	noSave := flags.Bool("no-save", false, "do not save this conversation")
+	noBuiltin := flags.Bool("no-builtin", false, "do not offer the built-in tools")
 	var resume resumeFlag
 	flags.Var(&resume, "resume", "resume the latest saved conversation of this directory, or the one named ID (--resume ID or --resume=ID)")
 	yes := flags.Bool("yes", false, "allow every tool call without asking (in -p mode, calls that would ask are denied without it)")
@@ -70,7 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	cfg, err := loadConfig(*configPath, given, stderr)
 	if err == nil {
-		err = start(ctx, cfg, runOptions{prompt: *prompt, autoApprove: *yes, noMCP: *noMCP, noSave: *noSave, resume: resume}, stdout, stderr)
+		err = start(ctx, cfg, runOptions{prompt: *prompt, autoApprove: *yes, noMCP: *noMCP, noSave: *noSave, noBuiltin: *noBuiltin, resume: resume}, stdout, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "chiron:", err)
@@ -123,6 +124,7 @@ type runOptions struct {
 	autoApprove bool   // --yes
 	noMCP       bool   // --no-mcp
 	noSave      bool   // --no-save
+	noBuiltin   bool   // --no-builtin
 	resume      resumeFlag
 }
 
@@ -136,8 +138,16 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	if err != nil {
 		return fmt.Errorf("finding working directory: %w", err)
 	}
-	registry := &tools.Registry{}
-	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), registry.Len() > 0)
+	var builtins []tools.Tool
+	if cfg.BuiltinTools && !opts.noBuiltin {
+		files, err := tools.OpenFiles(workDir, os.TempDir())
+		if err != nil {
+			return fmt.Errorf("setting up the file tools: %w", err)
+		}
+		defer files.Close()
+		builtins = files.Tools()
+	}
+	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), len(builtins) > 0)
 	if err != nil {
 		return err
 	}
@@ -150,7 +160,12 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		MaxOutputTokens:  cfg.MaxOutputTokens,
 		MaxContextTokens: cfg.MaxContextTokens,
 		AutoCompact:      cfg.AutoCompact,
-	}, instructions, registry)
+	}, instructions, &tools.Registry{})
+	registry, err := a.RegistryFor(builtins...) // the agent's own todo tool joins them
+	if err != nil {
+		return err
+	}
+	a.SetTools(registry, instructions)
 
 	if err := openSessions(a, cfg, opts, workDir, stderr); err != nil {
 		return err
@@ -161,7 +176,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	var mcpc *mcpControl
 	if hub != nil {
 		defer hub.Close()
-		mcpc = &mcpControl{ctx: ctx, hub: hub, agent: a, workDir: workDir}
+		mcpc = &mcpControl{ctx: ctx, hub: hub, agent: a, workDir: workDir, builtins: builtins}
 	}
 
 	if opts.prompt != "" {

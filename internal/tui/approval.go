@@ -69,7 +69,12 @@ func (m *Model) layoutApproval() {
 	if !m.approval.open {
 		return
 	}
-	text := ansi.Hardwrap(strings.ReplaceAll(escape(m.approval.req.Details), "\t", "    "), m.modalInnerWidth(), true)
+	text := strings.ReplaceAll(escape(m.approval.req.Details), "\t", "    ")
+	if m.approval.req.Diff {
+		text = m.colourDiff(text)
+	} else {
+		text = ansi.Hardwrap(text, m.modalInnerWidth(), true)
+	}
 	rows := strings.Count(text, "\n") + 1
 	chrome := modalChrome
 	if m.approval.req.Source != "" {
@@ -77,6 +82,28 @@ func (m *Model) layoutApproval() {
 	}
 	m.approval.details = viewport.New(viewport.WithWidth(m.modalInnerWidth()), viewport.WithHeight(min(rows, max(modalMinDetails, min(modalMaxDetails, m.height-chrome-2*modalScreenGap)))))
 	m.approval.details.SetContent(text)
+}
+
+// colourDiff wraps an escaped diff and colours its lines by what they do. What comes before the first "@@" names the
+// file. A wrapped line keeps its colour on every row.
+func (m *Model) colourDiff(diff string) string {
+	var out []string
+	inHunk := false
+	for line := range strings.SplitSeq(diff, "\n") {
+		style := lipgloss.NewStyle()
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			inHunk, style = true, m.sty.diffHunk
+		case inHunk && strings.HasPrefix(line, "+"):
+			style = m.sty.diffAdd
+		case inHunk && strings.HasPrefix(line, "-"):
+			style = m.sty.diffDelete
+		}
+		for row := range strings.SplitSeq(ansi.Hardwrap(line, m.modalInnerWidth(), true), "\n") {
+			out = append(out, style.Render(row))
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func (m *Model) modalInnerWidth() int {

@@ -163,6 +163,7 @@ func (a *Agent) Resume(f session.File, endpoint string) error {
 		todos = append(todos, Todo{Content: t.Content, Status: t.Status})
 	}
 	a.todos.Restore(todos) // a session saved without a list clears the one in memory
+	a.forgetSeen()
 	a.lastInput, a.summaryFailures = 0, 0
 	if a.saving != nil {
 		a.saving.id, a.saving.created = f.ID, f.Created // goes on in the same file

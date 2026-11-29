@@ -1,0 +1,211 @@
+package tools
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// The matching behind edit_file: text in, text out.
+//
+// A replacement is made where the old text is found exactly. When it is not found, whole lines are compared again
+// without the differences a model gets wrong when it copies text: trailing white space, typographic quotes, and
+// Unicode dashes and spaces. The first and last lines of the edit that the model left unchanged are then taken from
+// the file as they are, so that a curly quote in an untouched line is not rewritten.
+
+const (
+	maxListedMatches = 10  // line numbers named when a text is found too often
+	hintLines        = 5   // lines of the file shown when nothing matches
+	hintWidth        = 200 // bytes of each of them
+)
+
+// editText replaces old with new in the text of a file and says how many places changed. A text with CRLF line
+// endings is edited as LF and given CRLF again; one that mixes the two gets the one it has most of. path names the
+// file in errors, which tell the model how to correct the call.
+func editText(text, old, new string, all bool, path string) (string, int, error) {
+	switch {
+	case old == "":
+		return "", 0, errors.New("old_text must not be empty; to create a file, use write_file")
+	case old == new:
+		return "", 0, errors.New("no change: old_text and new_text are the same")
+	}
+	crlf := strings.Count(text, "\r\n")*2 > strings.Count(text, "\n")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	old = strings.ReplaceAll(old, "\r\n", "\n")
+	new = strings.ReplaceAll(new, "\r\n", "\n")
+
+	var result string
+	var count int
+	// Two places that overlap are still two places the model might have meant.
+	if found := find(text, old, !all); len(found) > 0 {
+		if len(found) > 1 && !all {
+			lines := make([]int, len(found))
+			for i, at := range found {
+				lines[i] = strings.Count(text[:at], "\n") + 1
+			}
+			return "", 0, ambiguous(lines)
+		}
+		result, count = strings.ReplaceAll(text, old, new), len(found)
+	} else {
+		var err error
+		if result, count, err = editLines(text, old, new, all, path); err != nil {
+			return "", 0, err
+		}
+	}
+
+	if result == text {
+		return "", 0, fmt.Errorf("no change: the edit leaves %s as it was", path)
+	}
+	if crlf {
+		result = strings.ReplaceAll(result, "\n", "\r\n")
+	}
+	return result, count, nil
+}
+
+// find returns where old starts in text: every place with overlapping, to tell whether there is only one, and else
+// the places that can all be replaced.
+func find(text, old string, overlapping bool) []int {
+	step := len(old)
+	if overlapping {
+		step = 1
+	}
+	var found []int
+	for from := 0; from <= len(text); {
+		i := strings.Index(text[from:], old)
+		if i < 0 {
+			break
+		}
+		found = append(found, from+i)
+		from += i + step
+	}
+	return found
+}
+
+// editLines is the second try: whole lines, compared in their plain form.
+func editLines(text, old, new string, all bool, path string) (string, int, error) {
+	lines := strings.Split(text, "\n")
+	trimmed := strings.TrimRight(old, "\n")
+	oldLines := strings.Split(trimmed, "\n")
+
+	var starts []int
+	// Blank text matches only exactly: in plain form it would equal any blank line.
+	if strings.TrimSpace(old) != "" {
+		for i := 0; i+len(oldLines) <= len(lines); {
+			if !samePlain(lines[i:i+len(oldLines)], oldLines) {
+				i++
+				continue
+			}
+			starts = append(starts, i)
+			if all {
+				i += len(oldLines)
+			} else {
+				i++
+			}
+		}
+	}
+	switch {
+	case len(starts) == 0:
+		return "", 0, fmt.Errorf("could not find old_text in %s. It must match the file's text, including indentation.%s", path, closest(lines, old))
+	case len(starts) > 1 && !all:
+		numbers := make([]int, len(starts))
+		for i, start := range starts {
+			numbers[i] = start + 1
+		}
+		return "", 0, ambiguous(numbers)
+	}
+
+	// The newlines old ends with are not compared, so as many are taken off new: the file keeps its own, and any new
+	// has beyond those are blank lines it adds.
+	shared := min(len(old)-len(trimmed), len(new)-len(strings.TrimRight(new, "\n")))
+	var newLines []string // none deletes the matched lines
+	if new != "" {
+		newLines = strings.Split(new[:len(new)-shared], "\n")
+	}
+	// From the last, so that the earlier numbers stay right.
+	for i := len(starts) - 1; i >= 0; i-- {
+		start, end := starts[i], starts[i]+len(oldLines)
+		replacement := keepLines(oldLines, newLines, lines[start:end])
+		lines = append(lines[:start], append(replacement, lines[end:]...)...)
+	}
+	return strings.Join(lines, "\n"), len(starts), nil
+}
+
+// plainRunes maps the characters that look alike to the ones on a keyboard.
+var plainRunes = strings.NewReplacer(
+	"‘", "'", "’", "'", "‚", "'", "‛", "'",
+	"“", `"`, "”", `"`, "„", `"`, "‟", `"`,
+	"‐", "-", "‑", "-", "‒", "-", "–", "-", "—", "-", "―", "-", "−", "-",
+	" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ",
+	" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", "　", " ",
+)
+
+// plain is a line as the second try compares it.
+func plain(line string) string {
+	return plainRunes.Replace(strings.TrimRightFunc(line, unicode.IsSpace))
+}
+
+func samePlain(a, b []string) bool {
+	for i := range b {
+		if plain(a[i]) != plain(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// keepLines is what replaces matched: the new lines, except that the unchanged first and last ones are the file's.
+func keepLines(old, new, matched []string) []string {
+	shared := min(len(old), len(new))
+	head := 0
+	for head < shared && old[head] == new[head] {
+		head++
+	}
+	tail := 0
+	for tail < shared-head && old[len(old)-1-tail] == new[len(new)-1-tail] {
+		tail++
+	}
+	out := append([]string(nil), matched[:head]...)
+	out = append(out, new[head:len(new)-tail]...)
+	return append(out, matched[len(matched)-tail:]...)
+}
+
+// closest shows the lines of the file that look like the start of old, with their numbers, or nothing.
+func closest(lines []string, old string) string {
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1] // what follows the final newline is not a line
+	}
+	want := ""
+	for line := range strings.SplitSeq(old, "\n") {
+		if want = strings.TrimSpace(line); want != "" {
+			break
+		}
+	}
+	best, bestScore := -1, 0.0
+	for i, line := range lines {
+		if score := similarity(strings.TrimSpace(line), want); score >= similarEnough && score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString("\n\nThe closest lines in the file:")
+	for i := best; i < min(best+hintLines, len(lines)); i++ {
+		fmt.Fprintf(&out, "\n%d: %s", i+1, strings.ToValidUTF8(lines[i][:min(len(lines[i]), hintWidth)], ""))
+	}
+	return out.String()
+}
+
+func ambiguous(lines []int) error {
+	var listed []string
+	for _, n := range lines[:min(len(lines), maxListedMatches)] {
+		listed = append(listed, strconv.Itoa(n))
+	}
+	if len(lines) > maxListedMatches {
+		listed = append(listed, "...")
+	}
+	return fmt.Errorf("old_text matches %d places (lines %s). Add surrounding lines to old_text so that it matches once. If the user wants every one changed, set replace_all to true; if it is unclear which one they mean, ask them. Nothing was changed", len(lines), strings.Join(listed, ", "))
+}
