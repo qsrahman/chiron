@@ -748,8 +748,8 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
   `include: reasoning.encrypted_content` recalls earlier context. Caveat: the OpenAI run produced no reasoning
   items (history held only the user and assistant messages), so replaying an encrypted reasoning item is covered
   by the fake-server test but not yet by a real response. Phase 3 added `TestRealAPIToolCall` (function call,
-  result, follow-up turn); it passed against the local server (`beam:cloud`). Run it against OpenAI by setting
-  `base_url` to `""` in the config to see whether `gpt-5.4-mini` produces reasoning items with tools.
+  result, follow-up turn); it passed against the local server (`beam:cloud`). Closed on 2026-11-29: a run with tools on
+  the OpenAI API, model `gpt-5.5`, replayed reasoning items with encrypted content over three turns without an error.
 - Bubble Tea stack verified in Phase 2: `charm.land/bubbletea/v2` v2.1.1, `bubbles/v2` v2.2.1, `lipgloss/v2`
   v2.1.1, `glamour/v2` v2.0.1. In v2, `View()` returns `tea.View`, keys arrive as `tea.KeyPressMsg`, and the
   terminal background is requested with `tea.RequestBackgroundColor`.
