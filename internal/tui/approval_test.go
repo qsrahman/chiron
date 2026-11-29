@@ -306,3 +306,16 @@ func TestACardWaitingForAnAnswerShowsNoTime(t *testing.T) {
 		t.Errorf("once allowed the card shows %q, want the 3s it has run", got)
 	}
 }
+
+// A call cancelled while its question was open never ran, so it took no time.
+func TestACallCancelledWhileWaitingTookNoTime(t *testing.T) {
+	m, _, _ := askingNow(t, "contents")
+	now := m.now()
+	m.now = func() time.Time { return now.Add(time.Minute) }
+
+	m, _ = update(m, eventMsg{agent.ToolFinished{CallID: "c1", Name: "write", Outcome: agent.CallCancelled}})
+
+	if got := lastEntry(m).elapsed; got != 0 {
+		t.Errorf("elapsed = %v, want none", got)
+	}
+}

@@ -638,6 +638,9 @@ func (m *Model) finishTool(e agent.ToolFinished) {
 		if card.role == roleTool && card.callID == e.CallID {
 			card.done, card.outcome, card.output = true, e.Outcome, e.Output
 			card.elapsed = m.now().Sub(card.started)
+			if m.approval.open && m.approval.req.CallID == e.CallID {
+				card.elapsed = 0 // cancelled with its question still open: it never ran
+			}
 			card.rendered = m.render(*card)
 			return
 		}
