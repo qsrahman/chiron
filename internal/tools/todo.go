@@ -127,6 +127,12 @@ func TodoMark(status string) string {
 	return "[ ]"
 }
 
+// TodoName is what the model calls the todo tool.
+const TodoName = "todo"
+
+// SetTheTodos reports whether a result of the tool says that its call set the list: it is a Summary, not a refusal.
+func SetTheTodos(result string) bool { return strings.HasPrefix(result, "Todos ") }
+
 // Summary is the list in one line: how much is done, and what is being worked on. It is what the tool answers.
 func (l *TodoList) Summary() string {
 	if len(l.items) == 0 {
@@ -151,8 +157,8 @@ func (l *TodoList) Summary() string {
 	return text
 }
 
-// Notes is what goes into the instructions of every request while a step is open, and "" otherwise. The history keeps
-// the tool calls of the newest turn only, and a summary drops more, so the list would otherwise be forgotten.
+// Notes is what goes into the instructions of a turn while a step is open and the conversation no longer holds the
+// list, and "" if no step is open. The list would otherwise be forgotten.
 func (l *TodoList) Notes() string {
 	if !l.Open() {
 		return ""
@@ -161,7 +167,7 @@ func (l *TodoList) Notes() string {
 	for _, item := range l.items {
 		lines = append(lines, TodoMark(item.Status)+" "+item.Content)
 	}
-	return "\n\n# Your todo list\n\nThese are your own notes for the task in progress. Keep them up to date with the todo tool.\n\n" +
+	return "\n\n# Your todo list\n\nThese are your own notes for the task in progress, as this turn began. Keep them up to date with the todo tool, whose later calls replace them.\n\n" +
 		strings.Join(lines, "\n")
 }
 
@@ -224,6 +230,6 @@ func (t todoTool) Run(_ context.Context, arguments string) (string, error) {
 
 // NewTodoTool returns the tool the model calls to replace the list.
 func NewTodoTool(list *TodoList) Tool {
-	definition := MustNew("todo", todoDescription, false, func(context.Context, todoArgs) (string, error) { return "", nil })
+	definition := MustNew(TodoName, todoDescription, false, func(context.Context, todoArgs) (string, error) { return "", nil })
 	return todoTool{Tool: definition, list: list}
 }

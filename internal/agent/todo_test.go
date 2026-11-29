@@ -123,27 +123,75 @@ func TestAChangeOfTheListIsReportedOnceAndAnUnchangedOneNotAtAll(t *testing.T) {
 	}
 }
 
-func TestOpenStepsAreInTheInstructionsOfEveryLaterRequest(t *testing.T) {
+// The list is in the instructions only when no call in the history holds it, and the instructions do not change while
+// a turn runs: a change makes a server read the whole conversation again instead of using its prompt cache.
+func TestTheListIsInTheInstructionsOnlyWhenTheHistoryNoLongerHoldsIt(t *testing.T) {
 	srv := newFakeServer(t,
-		sse(completedWith(todoCall("c1", step("fix", "in_progress"), step("test", "pending")))), // request 0 answers it
-		sse(textDelta("one"), completed("one")),                                                 // request 1
-		sse(completedWith(todoCall("c2", step("fix", "completed"), step("test", "completed")))), // request 2
-		sse(textDelta("two"), completed("two")),                                                 // request 3
-		sse(textDelta("three"), completed("three")),                                             // request 4
+		sse(completedWith(todoCall("c1", step("fix", "in_progress"), step("test", "pending")))),   // turn 1: requests 0
+		sse(textDelta("one"), completed("one")),                                                   // and 1
+		sse(textDelta("two"), completed("two")),                                                   // turn 2: the history still holds c1
+		sse(completedWith(todoCall("c2", step("fix", "completed"), step("test", "in_progress")))), // turn 3: c1 has been dropped
+		sse(textDelta("three"), completed("three")),                                               // request 4
+		sse(textDelta("four"), completed("four")),                                                 // turn 4: holds c2
+		sse(textDelta("five"), completed("five")),                                                 // turn 5: c2 dropped
 	)
 	a := agentWithTodo(t, srv, testSettings("m"))
-	drain(t, a.Send(context.Background(), "first"))
-	drain(t, a.Send(context.Background(), "second"))
-	drain(t, a.Send(context.Background(), "third"))
+	for _, prompt := range []string{"first", "second", "third", "fourth", "fifth"} {
+		drain(t, a.Send(context.Background(), prompt))
+	}
 
-	for i, want := range []bool{false, true, true, false, false} {
+	for i, want := range []bool{false, false, false, true, true, false, true} {
 		got := strings.Contains(instructionsOf(t, srv, i), "# Your todo list")
 		if got != want {
 			t.Errorf("request %d: the list is in the instructions = %v, want %v", i, got, want)
 		}
 	}
-	if in := instructionsOf(t, srv, 1); !strings.Contains(in, "[>] fix") || !strings.Contains(in, "[ ] test") || !strings.HasPrefix(in, "base instructions") {
+	for _, same := range [][2]int{{0, 1}, {3, 4}} {
+		if instructionsOf(t, srv, same[0]) != instructionsOf(t, srv, same[1]) {
+			t.Errorf("the instructions changed between requests %d and %d of one turn", same[0], same[1])
+		}
+	}
+	// As it was when the turn began, and after the system prompt.
+	if in := instructionsOf(t, srv, 4); !strings.Contains(in, "[>] fix") || !strings.Contains(in, "[ ] test") || !strings.HasPrefix(in, "base instructions") {
 		t.Errorf("instructions = %q", in)
+	}
+	if in := instructionsOf(t, srv, 6); !strings.Contains(in, "[x] fix") || !strings.Contains(in, "[>] test") {
+		t.Errorf("instructions = %q", in)
+	}
+}
+
+// A call that was refused set nothing, so the model cannot read the list from it.
+func TestARefusedCallDoesNotStandForTheList(t *testing.T) {
+	srv := newFakeServer(t,
+		sse(completedWith(todoCall("c1", step("a", "in_progress"), step("b", "in_progress")))),
+		sse(textDelta("one"), completed("one")),
+		sse(textDelta("two"), completed("two")),
+	)
+	a := agentWithTodo(t, srv, testSettings("m"))
+	if err := a.todos.Set([]Todo{step("kept", "pending")}); err != nil {
+		t.Fatal(err)
+	}
+
+	drain(t, a.Send(context.Background(), "first"))
+	drain(t, a.Send(context.Background(), "second"))
+
+	for i := range 3 {
+		if !strings.Contains(instructionsOf(t, srv, i), "[ ] kept") {
+			t.Errorf("request %d lacks the list", i)
+		}
+	}
+}
+
+// What /context shows, and what the budget counts between turns, is what the next turn would send.
+func TestTheEstimateFollowsWhatTheNextTurnWillSend(t *testing.T) {
+	srv := newFakeServer(t, callsThenAnswer(todoCall("c1", step(strings.Repeat("a long step ", 10), "in_progress")))...)
+	a := agentWithTodo(t, srv, testSettings("m"))
+	before := a.ContextEstimate().Instructions
+
+	drain(t, a.Send(context.Background(), "go"))
+
+	if after := a.ContextEstimate().Instructions; after != before {
+		t.Errorf("instructions %d -> %d: the history holds the list, so they will not carry it", before, after)
 	}
 }
 

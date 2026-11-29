@@ -36,8 +36,9 @@ type Agent struct {
 	lastInput    int64          // input tokens the server counted for the last request; 0 until one is known
 	pruned       int            // estimated tokens that last request carried and saving the turn has dropped since
 
-	todos  *tools.TodoList // the model's checklist; cleared by Reset, saved with the session
-	saving *saving         // nil when sessions are off
+	todos     *tools.TodoList // the model's checklist; cleared by Reset, saved with the session
+	turnTodos *string         // what the instructions say of it during a turn; nil between turns
+	saving    *saving         // nil when sessions are off
 
 	summaryFailures int // automatic summaries in a row that were refused or failed
 

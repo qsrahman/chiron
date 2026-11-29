@@ -28,6 +28,10 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Changed
 
+- A reply that reaches the output limit while it calls tools no longer ends the turn: the calls are not run, and the
+  model is asked to make them again, twice in a row at most.
+- The todo list is added to the instructions only when the conversation no longer holds it, and the instructions stay
+  the same during a turn, so that a server's prompt cache holds.
 - **The model can now read your files, and ask to run commands, without MCP servers.** Start chiron in a project
   directory, or switch the tools off.
 

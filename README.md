@@ -63,8 +63,10 @@ and the old list stays. The tool never asks for approval, since it changes nothi
 - **Panel:** while a step is open, a panel above the input shows `todo · 1/5 done` and the open steps (`▸` in progress,
   `○` pending), at most five, with the rest counted. It disappears when every step is done or dropped; `/todo` prints
   the whole list.
-- **The model keeps it in view:** while a step is open the list is added to the instructions of every request, because
-  the history keeps the tool calls of the newest turn only and `/compact` drops more.
+- **The model keeps it in view:** it reads the list in its own call while the conversation holds that call. The
+  history keeps the tool calls of the newest turn only and `/compact` drops more, so after that a list with an open step
+  is added to the instructions, as it stood when the turn began. Nothing else in them changes during a turn (but a
+  notice to a model that repeats itself), which lets a server reuse its prompt cache.
 - **Sessions:** the list is saved with the session and comes back with `--resume` and the `/sessions` picker. `/reset`
   clears it; `/undo` and `/retry` leave it as it is, as they leave changed files.
 
@@ -253,6 +255,9 @@ because tool language in such a prompt makes some models type tool calls as text
 - **An empty reply** is asked for again once. A refusal, a failed or incomplete response, or an API error ends the
   turn with a message; the usual causes come with a hint (wrong key, wrong model or base URL, quota, a conversation
   that is too long). A reply that was cut off after some text keeps that text in the conversation.
+- **A reply that hits `max_output_tokens` while calling tools** is not the end: none of its calls is run, since an
+  argument cut short could still look complete, you see a notice, and the model is asked to make them again, in smaller
+  pieces if need be. The third such reply in a row ends the turn.
 - **A turn that stops after tools ran** (you pressed Ctrl-C, the server failed, a limit was reached) is kept with a
   closing note such as `[Stopped after 2 model calls: interrupted by the user]`, and every call that did not finish is
   answered as interrupted. The model therefore knows what was done, which matters once tools can change things. A

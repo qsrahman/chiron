@@ -75,6 +75,10 @@ text from a redraw, no leftover stand-in character, no banner.
   their kind (`item` in `history.go`) because a replayed raw item cannot be asked what it is.
 - **What must stay true of a turn** (`turn.go`, pinned by tests):
   - The history changes only through `history.save`; a turn in progress works on a copy.
+  - The instructions do not change within a turn except for the loop notice: a server's prompt cache holds only while
+    the start of a request stays the same. Do not put anything that changes per round into them.
+  - The calls of a reply cut off by the output limit are never run (`cutoff.go`). Their items are the one place a
+    response item is changed before it is sent back: empty arguments, and no trailing reasoning.
   - Every function call has its output before anything is sent or saved (`answerOpenCalls`).
   - A turn is saved whole (with its reply or a closing note) or not at all. After at least one completed round, a
     cancel, failure or guard keeps the turn with a note, because tools may have had effects; a failure in
@@ -121,7 +125,9 @@ text from a redraw, no leftover stand-in character, no banner.
 - **Todo list.** `tools.TodoList` holds the model's checklist; the `todo` tool is `Trusted` (never asks) and not read-only
   (so calls run in order, with no lock), and reads its own arguments, ignoring unknown fields. The `Agent` owns the list:
   `RegistryFor` adds the tool only next to another tool (the with-tools prompt mentions it, so keep the two together),
-  `currentInstructions` appends the list while a step is open (the budget counts it), `TodoUpdated` reports a change, and
+  `currentInstructions` appends the list while a step is open **and the items no longer hold a call that set it**
+  (`todoNotes`, fixed for a turn by `fixTodoNotes`; call it again wherever a turn's items are rebuilt; the budget counts
+  it), `TodoUpdated` reports a change, and
   `persist`/`Resume` save and restore it (`Reset` clears it). Build registries with `RegistryFor`, not `NewRegistry`.
 - **Read-only tools run concurrently; mutating tools run alone, in model order.** Mark a tool read-only only if
   it cannot change anything outside the process.

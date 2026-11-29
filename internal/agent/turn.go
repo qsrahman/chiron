@@ -17,6 +17,7 @@ type turnState struct {
 	rounds  int  // rounds that got a response and ran its tools
 	emptied bool // a response had nothing in it, and we asked again
 	refused bool // the server refused a request as too long, and we shortened it once
+	cut     int  // replies in a row that the output limit cut off while they called tools
 	guard   loopGuard
 }
 
@@ -29,6 +30,10 @@ type turnState struct {
 //     stop by a guard keeps the turn with a note, so the model knows what was done; a failure in
 //     the first round saves nothing, since there is no work to keep and a prompt with no reply would leave two
 //     user messages in a row.
+//   - The calls of a reply that the output limit cut off are never run: arguments that were cut short can still
+//     parse. The model is asked to make them again (see cutoff.go).
+//   - The instructions do not change within a turn, but for the notice to a model that repeats itself: a change makes
+//     a server read the whole conversation again instead of using its prompt cache.
 //
 // run holds what belongs to the turn as a whole: the budget check, the summary before it, the protection against a
 // panic and the notice to a model that repeats itself, which only lives as long as the turn. A round is round.
@@ -50,7 +55,8 @@ func (a *Agent) run(ctx context.Context, text string, events chan<- Event) (err 
 	a.compactIfDue(ctx, text, func(s string) { events <- Notice{Text: s} })
 	t = &turnState{prompt: text, items: a.history.begin(text), guard: loopGuard{warnAt: a.loopWarnAt}}
 	a.loopNote = ""
-	defer func() { a.loopNote = "" }()
+	a.fixTodoNotes(t.items)
+	defer func() { a.loopNote, a.turnTodos = "", nil }()
 
 	// A turn has no cap on its model calls. A model stuck on one step is told, then stopped, by the loop guard; the
 	// context budget bounds the size of every request, and the user can cancel.
@@ -90,8 +96,17 @@ func (a *Agent) round(ctx context.Context, t *turnState, events chan<- Event) (o
 	}
 
 	calls := functionCalls(response.Output)
-	if problem != "" || len(calls) == 0 {
+	if len(calls) > 0 && hitOutputLimit(response) {
+		t.cut++
+	} else {
+		t.cut = 0
+	}
+	askAgain := t.cut > 0 && t.cut <= maxCutRounds
+	if len(calls) == 0 || problem != "" && !askAgain {
 		return true, a.finish(t, response, problem)
+	}
+	if askAgain {
+		return a.cutRound(t, response, calls, events)
 	}
 
 	t.rounds++
@@ -164,6 +179,7 @@ func (a *Agent) shrink(ctx context.Context, t *turnState, prompt string, events 
 		}
 		events <- Notice{Text: c.String()}
 		t.items = a.history.begin(prompt)
+		a.fixTodoNotes(t.items) // the summary may have taken the calls that held the list
 	} else {
 		results := 0
 		for _, it := range t.items {

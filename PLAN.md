@@ -81,12 +81,19 @@ implement the same interface.
 ### 4.2 Agent loop
 
 1. Send history + tools with `store=false` and `include: ["reasoning.encrypted_content"]` (implemented in
-   Phase 1; not yet confirmed against the real API, see section 8).
+   Phase 1; confirmed against the real API on 2026-11-29, see section 8).
 2. Stream the response (`client.Responses.NewStreaming`), emitting `TextDelta` events. The final
    `response.completed` event carries the whole response, so its output items are used directly;
    `responses.ResponseAccumulator` is not needed.
 3. Append all output items to the turn's input unchanged.
-4. If there are no function calls, replace the history with the turn's input and emit `Done`.
+4. If there are no function calls, replace the history with the turn's input and emit `Done`. A reply that the output
+   limit (`max_output_tokens`) cut off while calling tools does not end the turn: its calls are **not run**, since
+   arguments that were cut short can still parse. Each is answered with a note that asks for it again, and is sent back
+   with empty arguments (what it had may not be JSON) and without reasoning that nothing follows; the user sees a
+   `Notice`. After 2 such replies in a row the third ends the turn as incomplete. They do not count as rounds that may
+   have had effects, so a turn with nothing else is not saved, and the loop guard does not see them. (From ergane.)
+   **The instructions stay the same for a whole turn,** but for the loop notice, so that a server's prompt cache holds
+   (section 4.9).
 5. Otherwise split the calls, in model order, into groups: each run of consecutive read-only calls is one
    concurrent group (`sync.WaitGroup`, results written by index); every other call (mutating or unknown) is its
    own serial group. Each call emits `ToolStarted` and `ToolFinished`. (Phase 3, done.)
@@ -254,6 +261,7 @@ From a read of muagent's `agent.py`, `context.py`, `compaction.py` and `TURN.md`
 |---|---|---|
 | the model answers | whole turn | the reply |
 | cut off after some text (`incomplete`) | the partial reply | the text, then the reason |
+| cut off at the output limit while calling tools | asked again, the calls not run; the third in a row ends the turn: saved with a note only if a round had run tools | notice, then the reply, or the reason |
 | failed, refused, no text, other status | nothing, unless a round already ran | the matching message |
 | empty reply | retried once, with a notice | notice, then the reply |
 | stream breaks (no final event, no `error` event, or connection lost) | retried up to twice if nothing ran | notice, streamed text cleared, reply |
@@ -339,9 +347,15 @@ From muagent's `commands.py`, the completer in `repl.py` and `tests/test_command
   time in the model's order and no lock is needed (the loop waits for the call).
 - **Offered with another tool only** (`Agent.RegistryFor`), so a chat without tools stays a plain chat; the with-tools
   prompt, which carries the one bullet about it, is used exactly then.
-- **Kept in view:** the list lives on the `Agent` (`tools.TodoList`). While a step is open it is appended to the
-  instructions of every request (`currentInstructions`, also counted by the budget), since the history keeps the calls of
-  the newest turn only and a summary drops more.
+- **Kept in view:** the list lives on the `Agent` (`tools.TodoList`). The model reads it in the call that set it, while
+  the history holds that call. Once it does not (the history keeps the calls of the newest turn only, and a summary
+  drops more), a list with an open step is appended to the instructions (`currentInstructions`, also counted by the
+  budget). This is decided as a turn begins and holds for the whole turn: up to v0.13.0 the list was in the
+  instructions of every request, and each change of it made a server read the whole conversation again instead of
+  using its prompt cache (from ergane). A refused call and a result dropped to fit the budget do not count as holding
+  the list. How much a cache saves was not measured; chiron sends no `prompt_cache_key`.
+- **Measured** for that change, with a list that arrives through the instructions and a task to finish it: finished in
+  30 of 30 runs, against 29 of 30 before (`TestRealAPITodoCarriedOver`).
 - **Events and UI:** `TodoUpdated{Items}` after a round that changed the list; a panel above the input while a step is
   open; `/todo` prints the list. The generic card of the call stays.
 - **Sessions:** saved in the session file (`todos`, optional, the format version stays 1); `Resume` restores it, and a
@@ -611,8 +625,8 @@ Fixed already, and to be kept true of the built-ins:
 To apply when the tools are built:
 
 - **`shell` timeouts.** The model did not raise a timeout until told to. The description says that a first configure or a
-  build of dependencies can take minutes and that `timeout_s` raises the limit; 5d measures whether the default of 120 s
-  is enough on the author's projects.
+  build of dependencies can take minutes and that `timeout_s` raises the limit. Whether the default of 120 s is enough
+  on the author's projects is not measured yet.
 - **`edit_file` that cannot succeed.** Twice the model sent an `old_text` that was not the file's. Through MCP the user was
   asked anyway, and the closest lines in the error let the model recover. This supports both rules of 5.3: refuse before
   asking, and show the closest lines.
@@ -808,9 +822,10 @@ Verification: the fuzz targets found nothing in 40 to 90 seconds each (one failu
 
 All 26 scenarios of the live check passed in one run.
 
-Seen in ergane and not about the tools, for a later phase: asking again for tool calls that the output limit cut off,
-and keeping the todo list out of the instructions during a turn so that a server's prompt cache holds (section 4.9
-puts it there).
+Two things seen in ergane that are not about the tools were built after this comparison: asking again for tool calls
+that the output limit cut off (4.2), and keeping the instructions the same during a turn, the todo list included, so
+that a server's prompt cache holds (4.9). On the real model, a call given too little room was cut off twice, asked for
+again and the turn finished (`TestRealAPICutOff`).
 
 ## 6. Configuration
 
@@ -840,7 +855,7 @@ puts it there).
   are an error that names the key and the file (a typo like `max_turn` must not be ignored silently); the only
   environment variable read is `OPENAI_API_KEY` (no variable for the base URL or the model, so a project's `.envrc`
   cannot redirect the key and the prompts), and the explicit base URL option also stops the SDK from reading
-  `OPENAI_BASE_URL` itself (to be verified).
+  `OPENAI_BASE_URL` itself (verified by a test).
 - Precedence (until Phase 3.7): flags (`--model`, `--base-url`) override env vars (`CHIRON_MODEL`,
   `OPENAI_BASE_URL`, `OPENAI_API_KEY`), which override the file, which overrides the built-in default model. From
   Phase 3.7: flags, then `OPENAI_API_KEY` for the key only, then the file, then the defaults. `base_url` and `api_key`
@@ -907,14 +922,14 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
   v2.1.1, `glamour/v2` v2.0.1. In v2, `View()` returns `tea.View`, keys arrive as `tea.KeyPressMsg`, and the
   terminal background is requested with `tea.RequestBackgroundColor`.
 - Known limit of the TUI: the transcript is rebuilt as one string on every streamed token (see section 9).
-- Check which features survive a custom `base_url`. Servers that only partly implement the Responses API may
-  lack `reasoning.encrypted_content` or `responses.compact`. Phase 1
-  should test against the real API first; then decide whether to disable those features when `base_url` is set.
+- Which features survive a custom `base_url`: a server that only partly implements the Responses API may lack
+  `reasoning.encrypted_content`. The local server and the OpenAI API accept it (checks above); `responses.compact` is
+  not used (section 4.7). Nothing is switched off for a `base_url`, and no other server has been checked.
 - Web search: a keyless DuckDuckGo built-in, best effort, on by default (decided, section 5.5); MCP for another provider.
   DuckDuckGo's terms of use were not checked. The OpenAI hosted tool is excluded (it works only on an OpenAI endpoint, and
   chiron could not ask before a search).
-- Confirm the exact name of the MCP SDK's Streamable HTTP client transport and how to attach custom headers
-  (Phase 4).
+- Closed in Phase 4b.1: the MCP SDK's transport is `StreamableClientTransport`, and custom headers are added by the
+  `RoundTripper` of the `http.Client` it is given (section 4.6).
 - Phase 4a.1: the modal overlay was prototyped with lipgloss `Layer`/`Compositor` and works (done); no fallback needed.
 - Phase 4b.1: confirm OpenAI's tool-count and function-name limits for the Responses API with a real request.
 - HTML to Markdown: `html-to-markdown/v2`, checked on pages that matter in Phase 8; a readability extractor only if its
@@ -1064,8 +1079,8 @@ Simplified, after ergane:
   needs no tool, event, dialog or `-p` rule. It saves a tool definition in every request too.
 - **Read-before-write for `write_file` only** (this departs from section 9.5, which had it for `edit_file` too, and
   ergane has neither): an edit must already quote the file's text, an overwrite shows no such knowledge.
-- **Plain lines from `read_file`,** to be confirmed in 5d. The open risk is the prompt's request for `path:line` in
-  answers, which numbered lines serve.
+- **Plain lines from `read_file`,** to be confirmed in 5d. It was not: with plain lines the `path:line` the prompt asks
+  for in answers was wrong, and `read_file` numbers its lines (section 5.10).
 
 Not taken: pictures from tools, a `read_only` switch per MCP server (`auto_approve` covers it), automatic summaries on
 by default, and discarding type-ahead before a question (the dialog's half-second guard serves).
