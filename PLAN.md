@@ -1,8 +1,8 @@
 # chiron — Product Requirements Document
 
 Status: living document. Update it whenever a change affects scope, architecture or phases.
-Last reviewed: 2026-11-27 (the tools plan was revised after ergane's plan, after ergane built its tools (section 9.5) and after its
-later fixes (section 9.6)).
+Last reviewed: 2026-11-29 (the tools plan was revised after ergane's plan, after ergane built its tools (section 9.5),
+after its later fixes (section 9.6) and after a real run on a C++ project (section 5.9)).
 
 ## 1. Goal
 
@@ -359,7 +359,7 @@ workshop-mcp), then from what it learned by building the tools and evaluating th
 | Tool | Read-only | Notes |
 |---|---|---|
 | `read_file` | yes | A text file only (UTF-8, no NUL byte; a directory or a binary file is an error that says what to use: `shell` with `ls` for a directory). Lines as they are, without numbers (section 5.7 compares the two before this is final); `offset` and `limit`; the output is cut by size (about 16,000 characters, not by a fixed number of lines) with a footer that names the offset to continue from; a line is cut at 10,000 characters; a missing path suggests the nearest name. |
-| `write_file` | no | Create or overwrite; parent directories are created; refuses a symlink, a directory or another file that is not regular; over an existing file it needs a read of that file in this session and fails if the file changed since (a write or an edit of a file already read updates what was seen). The model reads one line back; the diff goes to the approval prompt. |
+| `write_file` | no | Create or overwrite; parent directories are created; refuses a symlink, a directory or another file that is not regular; over an existing file it needs a read of that file in this session and fails if the file changed since (creating a file, or writing or editing one already read, updates what was seen; section 5.9). The model reads one line back; the diff goes to the approval prompt. |
 | `edit_file` | no | One change per call: `path`, `old_text`, `new_text`, `replace_all`. Exact match, then normalized (section 5.3). No read is required first: finding `old_text` shows the model knows that text. A call that cannot succeed is refused before the user is asked. The model reads one line back (`Edited path (2 replacements)`). |
 | `shell` | no | `command`, `cwd`, `timeout_s`; one fresh process per call (section 5.4). |
 | `todo` | no (trusted) | Whole-list replace, one `in_progress`; never asks, runs alone; panel in the TUI, saved with the session (section 4.9). Done after v0.9.0. |
@@ -588,6 +588,62 @@ From OpenAI's guidance on function definitions, as ergane applied it (and trimme
   output stops.
 - `strict: true` is not used: it makes every parameter required, and chiron already validates and returns a message the
   model can correct from.
+
+### 5.9 Findings from a real run (2026-11-29)
+
+chiron (v0.12.0 and the fixes that followed) built the first phase of `quecon`, a C++ project with CMake and downloaded
+dependencies, with `gemma4:31b-cloud` and the author's MCP server `workshop-mcp` for files, shell and web. It is the
+closest thing so far to Phases 5 to 8 in use: one project and one model, so each point is an observation, not a
+measurement.
+
+Fixed already, and to be kept true of the built-ins:
+
+| Finding | The rule |
+|---|---|
+| A `cmake` run was cut off by chiron's 2-minute limit, with only `context deadline exceeded`. The server's own 30 s limit had already ended the first attempt; a later configure took over 3 minutes | No limit outside a tool is shorter than the one the model can ask that tool for. A call that a limit ends says which, and how to raise it |
+| A killed command began with `exit code -1`; the reason came last, labelled as the command's stderr | Why a command was stopped is on the first line, outside its output (`shell`, 5.4) |
+| A result over 20 KiB lost its end, where a build prints its errors; a failed result was not cut at all | Both ends are kept, for results and errors alike (5.1) |
+| The approval dialog showed a file's content above its path, so a write could be allowed without seeing its target | The target is in sight when the dialog opens. A `Describer` of a built-in puts the path before the diff (5.2) |
+| A tool card's time included the wait for the approval, then still counted it while the dialog was open | Done in the TUI; nothing for a tool to do |
+
+To apply when the tools are built:
+
+- **`shell` timeouts.** The model did not raise a timeout until told to. The description says that a first configure or a
+  build of dependencies can take minutes and that `timeout_s` raises the limit; 5d measures whether the default of 120 s
+  is enough on the author's projects.
+- **`edit_file` that cannot succeed.** Twice the model sent an `old_text` that was not the file's. Through MCP the user was
+  asked anyway, and the closest lines in the error let the model recover. This supports both rules of 5.3: refuse before
+  asking, and show the closest lines.
+- **A file the model created counts as read.** It overwrote a header it had written in an earlier turn. Read-before-write
+  (section 5) would refuse that although the model chose every byte of it, so creating a file records it as seen; the
+  modified-since-read check still applies. After a resume nothing is recorded, and the first overwrite needs a read.
+- **Listing a built project.** `ls -R` filled the whole result with the build directory. The `shell` description suggests
+  leaving out build and dependency directories (`rg --files`, `find` with `-prune`).
+- **Web pages that cannot be read.** One site answered 403 and one needed JavaScript; the server said which, and the model
+  went on to a third that worked. `web_fetch` reports both cases apart: the status, and "no readable content".
+
+From the second run (the project's next phase, same model and server):
+
+- **A flat `edit_file`.** The server's tool takes a list of edits, and three times running the model put `path` inside
+  an edit and `replaceAll` outside it, then gave up and rewrote the file with `write_file`. The built-in's one change per
+  call (5.3) has nothing to nest. (Naming the given arguments in the "missing path" error was tried and not adopted: both
+  wordings were corrected 10 of 10 times in a single-step test.)
+
+For the verification of 5.7:
+
+- A denied call is not sent again. Once in this run the model asked again with nearly the same edit right after the
+  denial text told it not to; a second denial it honoured.
+- A requirement is not dropped to get a build to pass: the model proposed removing two required dependencies.
+- Content that must be exact is looked up, not recalled: the model invented a 16-colour palette, was right once it used
+  `web_search` and `web_fetch`, and still wrote one colour without its alpha, which compiled. A build that passes is no
+  proof that the result is right.
+
+The `todo` tool: the model named a step's text `task`, was refused and corrected itself; in the next run it sent `text`
+six times and the loop guard ended the turn. The cause was the definition, not the description: `jsonschema.For` gives
+every slice and pointer a type of `["null", X]`, and Ollama then left out what the list holds. On `gemma4:31b-cloud` the
+same definition was filled in validly 0 of 8 times with `["null","array"]` and 8 of 8 with `array`. `MustNew` now sends
+one type (arguments are still checked against the library's schema). Check each new built-in's definition on a real
+model, not only its Go test.
 
 ## 6. Configuration
 
