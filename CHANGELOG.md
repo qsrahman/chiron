@@ -16,6 +16,9 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Fixed
 
+- **The `todo` tool did not work with some models.** Its list was declared as `["null","array"]`, and a server such as
+  Ollama then did not tell the model what a step holds: the model guessed `task` or `text` for `content`, was refused,
+  and a turn could end as a loop before any work. Lists and optional values are now declared with their one type.
 - A call that ran out of time said only `context deadline exceeded`; it now says what limit ended it.
 - The time on a tool card included the time its approval question waited for an answer.
 - A tool result over 20 KiB lost its end, where a build or a test run reports its errors; it now keeps its start and its

@@ -131,9 +131,33 @@ func schemaFor[Args any]() (map[string]any, *jsonschema.Resolved, error) {
 	if params["type"] != "object" {
 		return nil, nil, fmt.Errorf("args must be a struct, got schema type %v", params["type"])
 	}
+	dropNullTypes(params)
 	// The API rejects an object schema without "properties", which a tool with no arguments would have.
 	if _, ok := params["properties"]; !ok {
 		params["properties"] = map[string]any{}
 	}
 	return params, resolved, nil
+}
+
+// dropNullTypes turns a type of ["null", X] into X throughout a schema. The library gives that to every slice and
+// pointer, and some model servers cannot render it: they leave out what the list holds, and the model guesses the
+// field names. Only the definition changes; a null is still accepted when the arguments are checked.
+func dropNullTypes(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		if types, ok := v["type"].([]any); ok && len(types) == 2 {
+			for i, t := range types {
+				if t == "null" {
+					v["type"] = types[1-i]
+				}
+			}
+		}
+		for _, child := range v {
+			dropNullTypes(child)
+		}
+	case []any:
+		for _, child := range v {
+			dropNullTypes(child)
+		}
+	}
 }
