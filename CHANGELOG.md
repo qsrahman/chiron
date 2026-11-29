@@ -16,6 +16,9 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Fixed
 
+- The context size shown after a turn, and the one automatic summaries go by, included the tool results of the turn
+  before, which saving had just dropped: the bar could say 40% of the budget for a conversation at 15%, and a summary
+  could be made far too early.
 - A call cancelled while its approval question was open showed the time the question had waited, as if it had run.
 - A tool card counted up the seconds while its call waited for approval, although the tool had not started.
 - **The `todo` tool did not work with some models.** Its list was declared as `["null","array"]`, and a server such as

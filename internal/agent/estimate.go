@@ -33,6 +33,7 @@ type ContextEstimate struct {
 	Summary      int   // the summary that stands for the oldest turns, 0 if there is none
 	Budget       int   // max_context_tokens
 	LastInput    int64 // what the server counted for the last request, 0 if not known
+	Pruned       int   // of LastInput, what the conversation no longer holds: the tool work a save dropped
 }
 
 // Total is the estimate for the whole request, before the new prompt.
@@ -47,6 +48,9 @@ func (a *Agent) ContextEstimate() ContextEstimate {
 		ToolCount:    a.tools.Len(),
 		LastInput:    a.lastInput,
 		Budget:       a.maxContext(),
+	}
+	if a.lastInput > 0 {
+		c.Pruned = a.pruned
 	}
 	if a.history.summary != "" {
 		c.Summary = tools.EstimateTokens(summaryMessage(a.history.summary))

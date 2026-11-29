@@ -326,7 +326,7 @@ func (a *Agent) compactIfDue(ctx context.Context, prompt string, notice func(str
 	if !a.settings.AutoCompact || a.summaryFailures >= maxSummaryFailures {
 		return
 	}
-	used := max(a.requestTokens(append(slices.Clone(a.history.items), userItem(prompt))), int(a.lastInput))
+	used := max(a.requestTokens(append(slices.Clone(a.history.items), userItem(prompt))), int(a.lastInput)-a.pruned)
 	if used <= a.trigger()+a.fixedTokens() || a.planCut() == 0 { // nothing to replace: say nothing
 		return
 	}

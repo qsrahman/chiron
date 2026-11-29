@@ -659,6 +659,10 @@ func (m *Model) startCard(callID string) {
 
 // finishTurn runs once the agent has closed its channel, so the next prompt may start.
 func (m *Model) finishTurn() {
+	// Saving the turn dropped older tool work that the server's last count includes: take it off, as an estimate.
+	if pruned := int64(m.agent.ContextEstimate().Pruned); pruned > 0 && !m.contextEstimated {
+		m.contextTokens, m.contextEstimated = max(m.contextTokens-pruned, int64(m.agent.ContextEstimate().Total())), true
+	}
 	m.approval = approval{} // a cancelled turn leaves its prompt open
 	m.cancel()
 	m.events, m.cancel, m.cancelling = nil, nil, false

@@ -267,7 +267,8 @@ From a read of muagent's `agent.py`, `context.py`, `compaction.py` and `TURN.md`
 **Context budget and compaction (Phase 9):** a budget `max_context_tokens` (default 65,536) counts the whole request:
 instructions, tool definitions and history, not the reply. It is meant to sit well below the model's real window.
 Tokens are estimated at about 4 bytes of UTF-8 each (the opaque encrypted reasoning content left out) and corrected
-with the server's `usage.input_tokens` when present.
+with the server's `usage.input_tokens` when present. That count includes the tool work of the turn before, which saving
+the new turn drops: its estimate is taken off, for the size shown and for the trigger of a summary.
 
 - **In a turn,** after each round with tools, if the next request would pass the budget: shorten tool results of earlier
   rounds, oldest first (a result over 8,000 characters keeps its first 4,000 and last 1,000 with a note that says

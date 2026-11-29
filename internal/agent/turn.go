@@ -86,7 +86,7 @@ func (a *Agent) round(ctx context.Context, t *turnState, events chan<- Event) (o
 	}
 	events <- Usage{InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}
 	if response.Usage.InputTokens > 0 {
-		a.lastInput = response.Usage.InputTokens
+		a.lastInput, a.pruned = response.Usage.InputTokens, 0
 	}
 
 	calls := functionCalls(response.Output)
@@ -130,7 +130,7 @@ func (a *Agent) finish(t *turnState, response *responses.Response, problem strin
 	cutOff := response.Status == responses.ResponseStatusIncomplete
 	switch {
 	case text != "" && (problem == "" || cutOff):
-		a.history.save(append(t.items, assistantItem(text)))
+		a.pruned = a.history.save(append(t.items, assistantItem(text)))
 	case problem != "" && t.rounds > 0:
 		a.keepStopped(t, problem)
 	}
@@ -149,7 +149,7 @@ func (a *Agent) keepStopped(t *turnState, reason string) {
 // save keeps the turn closed with an assistant note, with every call answered.
 func (a *Agent) save(t *turnState, note string) {
 	items := answerOpenCalls(t.items)
-	a.history.save(append(items, assistantItem("["+note+"]")))
+	a.pruned = a.history.save(append(items, assistantItem("["+note+"]")))
 }
 
 // shrink makes the turn's request shorter after the server refused it as too long, and reports whether it did, so

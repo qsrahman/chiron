@@ -34,6 +34,7 @@ type Agent struct {
 	history      history
 	grants       map[grant]bool // what the user allowed for the session; lasts until the program exits
 	lastInput    int64          // input tokens the server counted for the last request; 0 until one is known
+	pruned       int            // estimated tokens that last request carried and saving the turn has dropped since
 
 	todos  *tools.TodoList // the model's checklist; cleared by Reset, saved with the session
 	saving *saving         // nil when sessions are off

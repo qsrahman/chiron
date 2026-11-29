@@ -226,7 +226,8 @@ and a `✓` or `✗` in the title tell you when a run that finished or an approv
 not looking at. The text cursor is the terminal's own (a bar, in your cursor colour). The share of the context budget
 (`max_context_tokens`) is at the right edge of the bottom row, under the input box (`~9.7k tokens · ~15%`), and
 turns amber at 75% and red at 90%; in a narrow terminal it shrinks to the percentage alone (`15%`). The header has no
-usage figure.
+usage figure. Saving a turn drops the tool results of the turn before it; their estimated size is taken off the
+server's count, and the figure is marked `~` again.
 
 The top row shows the working directory and git branch on the left and the model, and after the first answer the
 size of the conversation in tokens, on the right. Below the transcript are the input box and a one-line key
