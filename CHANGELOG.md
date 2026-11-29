@@ -20,6 +20,12 @@ All notable changes to the codebase are documented in this file. Format follows 
 - The system prompt says to show a file, a command's output or a page in full when asked, where scratch scripts go, and
   to ask which place is meant when the text to change is in several.
 
+- When `edit_file` finds nothing, the model is shown where its text first differs from the file, quoted so that tabs and
+  spaces can be told apart, or is told that it copied the line numbers of `read_file`.
+- `write_file` and `edit_file` refuse a read-only file, and a path through a symlink that leads nowhere is named as
+  such, before anything is asked.
+- `web_fetch` and `web_search` send no `Referer` after a redirect.
+
 ### Changed
 
 - **The model can now read your files, and ask to run commands, without MCP servers.** Start chiron in a project

@@ -773,6 +773,45 @@ Live check: `web_tools` was added to `e2e/live.py` (a typed address is fetched w
 private address is refused). All 26 scenarios passed: 25 in the full run, `shell_tool` on a rerun after a fix to its
 script.
 
+### 5.13 A second comparison with the sibling tools (2026-11-29)
+
+With all the tools built, they were compared with the tested tools of ergane (0.4.0) and workshop-mcp (0.8.3), and
+chiron was run against the cases that had been bugs there.
+
+Adopted:
+
+| From | What |
+|---|---|
+| ergane | A symlink whose target is missing is named. Before, a read suggested the link as its own close name, and a write below it was approved by the user and then failed with "file exists" |
+| ergane (which opens the existing file to write it) | A read-only file is refused. Replacing by rename had got past its permissions |
+| workshop-mcp | An edit that matches nothing shows the first differing line of both texts, quoted, so white space shows; an `old_text` with copied line numbers is named as that |
+| workshop-mcp | Property tests, as Go fuzz tests in `internal/tools` |
+| found while comparing | No `Referer` on a redirect: Go sends the previous address, query included |
+
+Already right in chiron, checked: pipes and devices, overlapping and blank `old_text`, deleting lines, cuts between
+characters, reading in parts, stopping process groups, UTF-16 pages, broken links in a page, loopback addresses written
+in short forms.
+
+Left out, with the reason:
+
+- `read_multiple_files`, `head` and `tail`, edit lists, a dry run, a diff in the result, whitespace-tolerant matching
+  that re-indents: section 5.3 and 5's "one change per call" stand; read-only calls already run together.
+- `raw` for `web_fetch`, `robots.txt`, a host allow-list, Brave: decided in section 5.5.
+- Pictures in `read_file`: a non-goal of v1.
+
+Verification: the fuzz targets found nothing in 40 to 90 seconds each (one failure was a mistake of the property). On
+`gemma4:31b-cloud`, the scenarios of 5.12 passed 10 of 10 but two, whose rates correct the earlier tables:
+
+- **Tests in a subdirectory:** `cd service && go test ./...` still happens. 7 of 10 and 24 of 30 in these runs (the
+  shell tool is unchanged since 5.11, where 20 runs showed none): about one run in five.
+- **Which of two identical lines:** 7 of 10, within the range of 5.12.
+
+All 26 scenarios of the live check passed in one run.
+
+Seen in ergane and not about the tools, for a later phase: asking again for tool calls that the output limit cut off,
+and keeping the todo list out of the instructions during a turn so that a server's prompt cache holds (section 4.9
+puts it there).
+
 ## 6. Configuration
 
 ```json

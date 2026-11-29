@@ -70,6 +70,8 @@ func newWebClient(control func(string, string, syscall.RawConn) error, timeout t
 			IdleConnTimeout:     30 * time.Second,
 		},
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			// Go would tell the next host the address that sent it there, query and all.
+			r.Header.Del("Referer")
 			switch {
 			case len(via) > maxRedirects:
 				return fmt.Errorf("more than %d redirects", maxRedirects)

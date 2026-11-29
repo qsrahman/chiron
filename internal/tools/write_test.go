@@ -306,6 +306,60 @@ func snapshot(t *testing.T, dirs ...string) string {
 	return out.String()
 }
 
+// A link that leads nowhere is named as such: not "file exists" after the user was asked, and not a suggestion of
+// itself.
+func TestBrokenSymlinks(t *testing.T) {
+	dir, f := workspace(t)
+	link(t, "nowhere", filepath.Join(dir, "dangling"))
+	link(t, "gone/deeper", filepath.Join(dir, "away"))
+	before := snapshot(t, dir)
+
+	for _, tt := range []struct {
+		tool, link string
+		args       any
+	}{
+		{"read_file", "dangling", readArgs{Path: "dangling"}},
+		{"read_file", "dangling", readArgs{Path: "dangling/x"}},
+		{"write_file", "dangling", writeArgs{Path: "dangling/x", Content: "y"}},
+		{"write_file", "away", writeArgs{Path: "away/sub/x", Content: "y"}},
+		{"edit_file", "away", editArgs{Path: "away/x", OldText: "a", NewText: "b"}},
+	} {
+		_, err := call(t, f, tt.tool, tt.args)
+		want := "goes through a symbolic link whose target does not exist: " + tt.link
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s %+v: err = %v, want one with %q", tt.tool, tt.args, err, want)
+		}
+	}
+	if after := snapshot(t, dir); after != before {
+		t.Errorf("something changed:\n%s", after)
+	}
+}
+
+// Replacing a file by renaming another over it would get past its permissions, so a file that was made read-only is
+// refused.
+func TestReadOnlyFilesAreNotChanged(t *testing.T) {
+	dir, f := workspace(t)
+	path := filepath.Join(dir, "locked")
+	put(t, path, "keep\n")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(t, f, "read_file", readArgs{Path: "locked"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for tool, args := range map[string]any{
+		"write_file": writeArgs{Path: "locked", Content: "new"},
+		"edit_file":  editArgs{Path: "locked", OldText: "keep", NewText: "new"},
+	} {
+		_, err := call(t, f, tool, args)
+		wantError(t, err, "locked is read-only")
+	}
+	if got := content(t, path); got != "keep\n" {
+		t.Errorf("content = %q", got)
+	}
+}
+
 func TestValidateAndDescribeWriteNothing(t *testing.T) {
 	dir, f := workspace(t)
 	put(t, filepath.Join(dir, "f"), "a\nb\n")

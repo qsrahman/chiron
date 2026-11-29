@@ -194,6 +194,28 @@ func TestFetchRequestAndStatus(t *testing.T) {
 	}
 }
 
+// The address that redirects may carry something in its query that the next host has no business seeing.
+func TestFetchSendsNoRefererOnARedirect(t *testing.T) {
+	var referers []string
+	next, _ := webServer(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/": func(w http.ResponseWriter, r *http.Request) {
+			referers = append(referers, r.Header.Get("Referer"))
+			_, _ = w.Write([]byte("ok"))
+		},
+	})
+	first, _ := webServer(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/hop": func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, next.URL+"/", http.StatusFound) },
+	})
+
+	if _, err := fetch(t, fetcher(first, WebOptions{AllowPrivate: true}), fetchArgs{URL: first.URL + "/hop?token=abc"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(referers) != 1 || referers[0] != "" {
+		t.Errorf("Referer = %q", referers)
+	}
+}
+
 func TestFetchRedirects(t *testing.T) {
 	var server *httptest.Server
 	redirect := func(to string) func(http.ResponseWriter, *http.Request) {

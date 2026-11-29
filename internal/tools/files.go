@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"embed"
 	"errors"
 	"fmt"
@@ -139,6 +140,9 @@ func regular(l location, info os.FileInfo) error {
 
 // notFound is the error for a file that is not there, with the names in its directory that are close to it.
 func (f *Files) notFound(l location) error {
+	if err := l.brokenLink(); err != nil {
+		return err
+	}
 	message := "file not found: " + l.shown
 	dir, err := l.root.Open(filepath.Dir(l.name))
 	if err != nil {
@@ -156,14 +160,9 @@ func (f *Files) notFound(l location) error {
 			near = append(near, name)
 		}
 	}
+	// The closest first.
 	slices.SortFunc(near, func(a, b string) int {
-		if scores[a] != scores[b] {
-			if scores[a] > scores[b] {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a, b)
+		return cmp.Or(cmp.Compare(scores[b], scores[a]), strings.Compare(a, b))
 	})
 	if len(near) == 0 {
 		return errors.New(message)

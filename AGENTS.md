@@ -34,6 +34,9 @@ target at a time; a failing input is written to the package's `testdata/fuzz/`, 
 go test ./internal/tui -run '^$' -fuzz '^FuzzRender$' -fuzztime 1m
 ```
 
+Run the targets of `internal/tools` after changing the edit matcher, how lines or output are cut, or how addresses are
+found in a message.
+
 Manual TUI check: build the binary and run it in a real terminal, or drive it through a pseudo-terminal
 (Python `pty`) sending a prompt and `Ctrl-C`; the TUI is not covered by the go tests' real terminal output. A pseudo-terminal check races the process exit: poll for it instead of reading it once.
 

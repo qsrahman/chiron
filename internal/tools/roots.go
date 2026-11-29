@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -94,6 +95,26 @@ func (rs roots) find(path string) (location, error) {
 	}
 	return location{}, fmt.Errorf("access denied: %s is outside the directories the file tools may use (%s). If you need it, ask the user",
 		path, strings.Join(slices.Compact(allowed), ", "))
+}
+
+// brokenLink says that the path goes through a symlink whose target does not exist, and which; nil if it does not.
+// Without this such a path is only "not found", or "file exists" when something is to be made below it.
+func (l location) brokenLink() error {
+	prefix := ""
+	for part := range strings.SplitSeq(l.name, string(filepath.Separator)) {
+		prefix = filepath.Join(prefix, part)
+		info, err := l.root.Lstat(prefix)
+		if err != nil {
+			return nil
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			continue
+		}
+		if _, err := l.root.Stat(prefix); errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s goes through a symbolic link whose target does not exist: %s", l.shown, prefix)
+		}
+	}
+	return nil
 }
 
 // explain words an error of the root's file calls for the model.

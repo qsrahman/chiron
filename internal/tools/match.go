@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -107,7 +108,7 @@ func editLines(text, old, new string, all bool, path string) (string, int, error
 	}
 	switch {
 	case len(starts) == 0:
-		return "", 0, fmt.Errorf("could not find old_text in %s. It must match the file's text, including indentation.%s", path, closest(lines, old))
+		return "", 0, notMatched(lines, old, path)
 	case len(starts) > 1 && !all:
 		numbers := make([]int, len(starts))
 		for i, start := range starts {
@@ -132,18 +133,24 @@ func editLines(text, old, new string, all bool, path string) (string, int, error
 	return strings.Join(lines, "\n"), len(starts), nil
 }
 
-// plainRunes maps the characters that look alike to the ones on a keyboard.
-var plainRunes = strings.NewReplacer(
-	"‘", "'", "’", "'", "‚", "'", "‛", "'",
-	"“", `"`, "”", `"`, "„", `"`, "‟", `"`,
-	"‐", "-", "‑", "-", "‒", "-", "–", "-", "—", "-", "―", "-", "−", "-",
-	" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ", " ",
-	" ", " ", " ", " ", " ", " ", " ", " ", " ", " ", "　", " ",
-)
+// plainRune maps a character that looks like one on a keyboard to it.
+func plainRune(r rune) rune {
+	switch {
+	case r >= 0x2018 && r <= 0x201B: // single quotation marks
+		return '\''
+	case r >= 0x201C && r <= 0x201F: // double quotation marks
+		return '"'
+	case r >= 0x2010 && r <= 0x2015, r == 0x2212: // dashes and the minus sign
+		return '-'
+	case r == 0x00A0, r >= 0x2000 && r <= 0x200A, r == 0x202F, r == 0x205F, r == 0x3000: // spaces
+		return ' '
+	}
+	return r
+}
 
 // plain is a line as the second try compares it.
 func plain(line string) string {
-	return plainRunes.Replace(strings.TrimRightFunc(line, unicode.IsSpace))
+	return strings.Map(plainRune, strings.TrimRightFunc(line, unicode.IsSpace))
 }
 
 func samePlain(a, b []string) bool {
@@ -171,17 +178,29 @@ func keepLines(old, new, matched []string) []string {
 	return append(out, matched[len(matched)-tail:]...)
 }
 
-// closest shows the lines of the file that look like the start of old, with their numbers, or nothing.
+// numberPrefix is what read_file puts before each line, at the start of a text copied from its result.
+var numberPrefix = regexp.MustCompile(`^\n*(\d+\| )`)
+
+// notMatched is the error for a text that is not in the file. It gives the model what it needs to correct the call.
+func notMatched(lines []string, old, path string) error {
+	if m := numberPrefix.FindStringSubmatch(old); m != nil {
+		return fmt.Errorf("could not find old_text in %s: old_text starts with the line number prefix that read_file adds (%q), which is not part of the file: leave it out of old_text and new_text", path, m[1])
+	}
+	return fmt.Errorf("could not find old_text in %s. It must match the file's text, including indentation.%s", path, closest(lines, old))
+}
+
+// closest shows the lines of the file that look like the start of old, with their numbers, and where the two first
+// differ, quoted so that a tab can be told from spaces. It returns nothing if no line is alike.
 func closest(lines []string, old string) string {
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1] // what follows the final newline is not a line
 	}
-	want := ""
-	for line := range strings.SplitSeq(old, "\n") {
-		if want = strings.TrimSpace(line); want != "" {
-			break
-		}
+	oldLines := strings.Split(strings.TrimRight(old, "\n"), "\n")
+	first := 0 // the first line of old that says something
+	for first < len(oldLines)-1 && strings.TrimSpace(oldLines[first]) == "" {
+		first++
 	}
+	want := strings.TrimSpace(oldLines[first])
 	best, bestScore := -1, 0.0
 	for i, line := range lines {
 		if score := similarity(strings.TrimSpace(line), want); score >= similarEnough && score > bestScore {
@@ -194,9 +213,25 @@ func closest(lines []string, old string) string {
 	var out strings.Builder
 	out.WriteString("\n\nThe closest lines in the file:")
 	for i := best; i < min(best+hintLines, len(lines)); i++ {
-		fmt.Fprintf(&out, "\n%d: %s", i+1, strings.ToValidUTF8(lines[i][:min(len(lines[i]), hintWidth)], ""))
+		fmt.Fprintf(&out, "\n%d: %s", i+1, hint(lines[i]))
+	}
+	for i, line := range oldLines {
+		switch at := best - first + i; {
+		case at < 0:
+		case at >= len(lines):
+			fmt.Fprintf(&out, "\n\nThe file ends at line %d, before old_text does.", len(lines))
+			return out.String()
+		case plain(lines[at]) != plain(line):
+			fmt.Fprintf(&out, "\n\nThey first differ in line %d of old_text and line %d of the file:\n  old_text: %q\n  file:     %q", i+1, at+1, hint(line), hint(lines[at]))
+			return out.String()
+		}
 	}
 	return out.String()
+}
+
+// hint is a line cut to what an error shows of it.
+func hint(line string) string {
+	return strings.ToValidUTF8(line[:min(len(line), hintWidth)], "")
 }
 
 func ambiguous(lines []int) error {

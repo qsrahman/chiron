@@ -89,7 +89,8 @@ everything under the directory you start it in.
   reason and never asks.
 - **Matching:** `edit_file` looks for the text exactly. Failing that it compares whole lines, ignoring trailing white
   space and the difference between typographic and plain quotes, dashes and spaces. When nothing matches, the model is
-  shown the closest lines of the file.
+  shown the closest lines of the file and where they first differ from its text.
+- **Read-only files** (no write permission) are not changed.
 - **What is kept:** a replaced file keeps its permissions, CRLF line endings (`edit_file`) and byte order mark. It is
   written to a temporary file first and renamed over the old one, so a failed write leaves the old content. Hard links
   to it and extended attributes are not carried over. Files over 8 MiB are not edited.
@@ -133,6 +134,7 @@ anything your user account can, anywhere. Read it before you allow it.
   reserved addresses, your own development server included, are refused, at each connection and each redirect (at
   most 10). `"allow_private_fetch": true` in the config file lifts both the address and the port limits. A redirect
   to another public host is followed without a new question.
+- **No `Referer`:** a site you are redirected to is not told the address that sent you there.
 - **No proxy:** the web tools ignore `HTTP_PROXY` and the like, since through a proxy the address could not be checked.
 - **Content:** from HTML the `<main>` part or the only article is kept, without navigation, footers, scripts and hidden
   elements, with links made absolute. Scripts are not run, so a page built in the browser has no readable content.

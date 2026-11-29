@@ -279,15 +279,20 @@ func (t *fetchTool) get(ctx context.Context, address string) (page, error) {
 
 // isText reports the media types a model can read.
 func isText(mediaType string) bool {
-	if strings.HasPrefix(mediaType, "text/") || strings.HasSuffix(mediaType, "+json") || strings.HasSuffix(mediaType, "+xml") && !strings.HasPrefix(mediaType, "image/") {
+	kind, subtype, _ := strings.Cut(mediaType, "/")
+	switch {
+	case kind == "text":
+		return true
+	case kind == "image": // SVG is XML, but a picture
+		return false
+	case strings.HasSuffix(subtype, "+json"), strings.HasSuffix(subtype, "+xml"):
 		return true
 	}
-	switch strings.TrimPrefix(mediaType, "application/") {
-	case "json", "xml", "javascript", "x-javascript", "ecmascript", "yaml", "x-yaml", "toml", "x-sh", "sql", "graphql", "x-ndjson":
-		return strings.HasPrefix(mediaType, "application/")
-	}
-	return false
+	return kind == "application" && slices.Contains(textApplications, subtype)
 }
+
+// textApplications are the application/ types that are text.
+var textApplications = []string{"json", "xml", "javascript", "x-javascript", "ecmascript", "yaml", "x-yaml", "toml", "x-sh", "sql", "graphql", "x-ndjson"}
 
 // decodeBody turns a body into UTF-8 by the charset its header names. Without one, valid UTF-8 is taken as it is, and
 // anything else by what the document declares or what it looks like.

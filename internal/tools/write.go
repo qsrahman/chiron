@@ -106,13 +106,16 @@ func (f *Files) target(path string) (location, os.FileInfo, error) {
 	info, err := l.root.Lstat(l.name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return l, nil, nil
+		return l, nil, l.brokenLink()
 	case err != nil:
 		return l, nil, l.explain(err)
 	case info.Mode()&fs.ModeSymlink != 0:
 		return l, nil, fmt.Errorf("%s is a symbolic link; change the file it points to instead", path)
 	case info.IsDir():
 		return l, nil, fmt.Errorf("%s is a directory, not a file", path)
+	case info.Mode().IsRegular() && info.Mode().Perm()&0o222 == 0:
+		// Renaming a new file over it would get past the protection.
+		return l, nil, fmt.Errorf("%s is read-only (it has no write permission): ask the user before changing that", path)
 	}
 	return l, info, regular(l, info)
 }
