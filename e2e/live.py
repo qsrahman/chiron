@@ -328,7 +328,8 @@ def commands():
         t.type("/undo")
         t.contains("Last exchange removed")
         t.type("/retry")
-        t.wait_for("Working", 20)
+        # As in sessions(): the reply to a prompt this short can arrive before 'Working' is ever read.
+        t.wait_for(re.compile(r"(?s)Last exchange removed.*Reply with exactly: ONE.*\n +ONE *\n"), 60, "the answer to the retry")
         t.idle()
         t.type("/clear")
         t.pump(0.5)
