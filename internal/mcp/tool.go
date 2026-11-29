@@ -15,8 +15,17 @@ import (
 	"github.com/qsrahman/chiron/internal/tools"
 )
 
-// callTimeout bounds one call to a server; cancelling the turn ends it sooner.
-const callTimeout = 2 * time.Minute
+// defaultCallTimeout bounds one call to a server whose config gives no limit; cancelling the turn ends it sooner. It
+// leaves room for a build or a test run.
+const defaultCallTimeout = 5 * time.Minute
+
+// callTimeout is how long one call to this server may take.
+func (s *server) callTimeout() time.Duration {
+	if s.cfg.CallTimeout != nil {
+		return time.Duration(*s.cfg.CallTimeout) * time.Second
+	}
+	return defaultCallTimeout
+}
 
 // tool presents one tool of an MCP server as a tools.Tool. It never claims to be read-only: the server's own hint
 // says nothing a user can rely on, so every call asks unless the configuration trusts the tool.
@@ -93,7 +102,10 @@ func (t *tool) Run(ctx context.Context, arguments string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	limit := t.server.callTimeout()
+	// The cause tells this limit apart from a cancel, or a deadline of the caller's.
+	tooLong := fmt.Errorf("%s did not answer within %s (call_timeout in the config file), so the call was cancelled; it may have done part of its work", t.server.name, limit)
+	ctx, cancel := context.WithTimeoutCause(ctx, limit, tooLong)
 	defer cancel()
 	session, err := t.server.live(ctx)
 	if err != nil {
@@ -101,6 +113,9 @@ func (t *tool) Run(ctx context.Context, arguments string) (string, error) {
 	}
 	result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: t.remote.Name, Arguments: args})
 	if err != nil {
+		if context.Cause(ctx) == tooLong {
+			return "", tooLong
+		}
 		if t.server.lost(ctx, session, err) {
 			err = fmt.Errorf("%w: the connection to %s was lost, and the next call starts it again", err, t.server.name)
 		}

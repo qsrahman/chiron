@@ -77,10 +77,12 @@ type MCPServer struct {
 	Instructions bool `json:"instructions"`
 	// StartupTimeout is how many seconds the server may take to start and list its tools. Unset uses 30.
 	StartupTimeout *int `json:"startup_timeout"`
+	// CallTimeout is how many seconds one call to a tool of the server may take. Unset uses 300.
+	CallTimeout *int `json:"call_timeout"`
 }
 
-// maxStartupTimeout is the longest a server may be given to start, in seconds.
-const maxStartupTimeout = 3600
+// maxServerTimeout is the longest a server may be given to start, or to answer a call, in seconds.
+const maxServerTimeout = 3600
 
 // AutoApprove is written as a list of the tools (by the names the server gives them) whose calls never ask, or as
 // true for every tool of the server, those it adds later included, or as false for none.
@@ -125,8 +127,13 @@ func validateServers(servers map[string]MCPServer, path string) error {
 		case s.Command != "" && len(s.Headers) > 0, s.URL != "" && (len(s.Args) > 0 || len(s.Env) > 0):
 			return fmt.Errorf("mcpServers.%s in %s: args and env go with command, headers go with url", name, path)
 		}
-		if t := s.StartupTimeout; t != nil && (*t < 1 || *t > maxStartupTimeout) {
-			return fmt.Errorf("mcpServers.%s in %s: startup_timeout must be from 1 to %d seconds, not %d", name, path, maxStartupTimeout, *t)
+		for _, limit := range []struct {
+			key     string
+			seconds *int
+		}{{"startup_timeout", s.StartupTimeout}, {"call_timeout", s.CallTimeout}} {
+			if t := limit.seconds; t != nil && (*t < 1 || *t > maxServerTimeout) {
+				return fmt.Errorf("mcpServers.%s in %s: %s must be from 1 to %d seconds, not %d", name, path, limit.key, maxServerTimeout, *t)
+			}
 		}
 	}
 	return nil

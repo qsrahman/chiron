@@ -4,6 +4,18 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Added
+
+- `call_timeout` in an MCP server's config: the seconds one call may take.
+
+### Changed
+
+- A call to an MCP tool may take 5 minutes (before: 2, which cut off builds).
+
+### Fixed
+
+- A call that ran out of time said only `context deadline exceeded`; it now says what limit ended it.
+
 ## [0.12.0] - 2026-11-27
 
 ### Added

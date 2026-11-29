@@ -215,7 +215,8 @@ Informed by a read of muagent's `mcp_client.py` and `mcp_hub.py` (Python; see se
 - **Results:** text parts joined; structured content used when there is no text; images and audio become a short
   placeholder (`[image: image/png, 12 KB]`); resource links keep their URL; embedded text resources are included.
   `isError` becomes a tool failure. Output goes through the agent's central 20 KiB cap like every tool result (cut with a
-  note); each call has a 2-minute timeout, and cancelling the turn cancels the request.
+  note); each call has a timeout of `call_timeout` seconds (default 300; 2 minutes until v0.12.0, which cut off
+  builds), a call it ends tells the model so and names the setting, and cancelling the turn cancels the request.
 - **Shutdown:** servers close in parallel (closing one can take seconds), including servers that failed to start.
 - **Cards:** MCP calls show as `server → tool`, not the mangled name.
 - **Built-in clash:** a built-in tool with the same name as an MCP tool is kept and the MCP tool is left out with a

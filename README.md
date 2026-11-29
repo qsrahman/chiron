@@ -112,7 +112,7 @@ and prints failures to stderr. `--no-mcp` starts none.
   URL). Allow for session covers that tool with any arguments. To let a tool run without asking, list it under
   `auto_approve`: a list of tool names as the server gives them (`"auto_approve": ["search"]`), or `true` for every tool
   of that server, those it adds later included (`false` is the default). `/tools` lists those as running without
-  asking. MCP calls run one at a time. A call times out after 2 minutes, and Ctrl-C cancels it.
+  asking. MCP calls run one at a time. A call times out after 5 minutes (`call_timeout` changes that), and Ctrl-C cancels it.
   For example, with the three servers of the [configuration](#configuration) below:
 
   ```json
@@ -358,6 +358,7 @@ The key is the server's name (letters, digits, `_` and `-`). A server is either 
 | `headers` | object | none | Headers sent to that host only. Only with `url`. |
 | `enabled` | bool | `true` | `false` keeps the entry but does not start it. |
 | `startup_timeout` | integer | `30` | Seconds the server may take to start and list its tools, from 1 to 3600. A prompt waits for it. |
+| `call_timeout` | integer | `300` | Seconds one call to a tool of the server may take, from 1 to 3600. The call is then cancelled and the model is told. |
 | `auto_approve` | `true`, `false` or list | `false` | Tools that run without asking: a list of the server's tool names, or `true` for all of them, those added later included. |
 | `tools` | string list | all | Only these tools are offered. A name the server does not have fails that server; an empty list offers none. |
 | `instructions` | bool | `false` | Add the server's own usage notes to the system prompt. |
