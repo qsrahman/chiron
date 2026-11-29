@@ -856,7 +856,8 @@ def sessions():
         t.send(ESC, 0.4)
         t.type("/undo")
         t.type("/retry")
-        t.wait_for("Working", 20)
+        # Not the 'Working' line: a fast model has answered before the screen is next read.
+        t.wait_for(re.compile(r"(?s)Last exchange removed.*What was the code word.*PINEAPPLE-42"), 60, "the answer to the retry")
         t.idle()
         invariants(t, "retry after resume")
     finally:
