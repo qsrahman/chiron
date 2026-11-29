@@ -643,6 +643,11 @@ From the third run (Phase 2, same model and server):
 - **A build that passes proves little.** The first Phase 2 code built, reported itself verified, left the script sandbox
   open, crashed on a bad script and could never see a button pressed.
 
+From the fourth run (Phase 3, `gpt-5.5` on the OpenAI API): every `edit_file` call to the nested definition was well
+formed and no `todo` call was refused, so the two failures above belong to the other model. Reviews still found what a
+passing build did not: loops a script could freeze, no unit tests, and, under UndefinedBehaviorSanitizer, an integer
+overflow in the clipping the model had just written.
+
 For the verification of 5.7:
 
 - A denied call is not sent again. Once in this run the model asked again with nearly the same edit right after the
