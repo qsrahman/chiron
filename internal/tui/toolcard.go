@@ -176,8 +176,12 @@ func outputLines(output string) int {
 	return strings.Count(text, "\n") + 1
 }
 
-// cardElapsed is how long the call has taken, or "" while that is still too short to matter.
+// cardElapsed is how long the call has taken, or "" while that is still too short to matter, or while the call waits
+// for an answer and has not started.
 func (m *Model) cardElapsed(e entry) string {
+	if !e.done && m.approval.open && m.approval.req.CallID == e.callID {
+		return ""
+	}
 	d := e.elapsed
 	if !e.done {
 		d = m.now().Sub(e.started)

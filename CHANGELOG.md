@@ -16,6 +16,7 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Fixed
 
+- A tool card counted up the seconds while its call waited for approval, although the tool had not started.
 - **The `todo` tool did not work with some models.** Its list was declared as `["null","array"]`, and a server such as
   Ollama then did not tell the model what a step holds: the model guessed `task` or `text` for `content`, was refused,
   and a turn could end as a loop before any work. Lists and optional values are now declared with their one type.

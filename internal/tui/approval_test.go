@@ -288,3 +288,21 @@ func TestTheTimeSpentAnsweringIsNotCountedForTheTool(t *testing.T) {
 		t.Errorf("elapsed = %v, want the 3s the tool ran", got)
 	}
 }
+
+func TestACardWaitingForAnAnswerShowsNoTime(t *testing.T) {
+	m, reply, _ := askingNow(t, "contents")
+	now := m.now()
+	card := func() entry { return lastEntry(m) }
+	m.now = func() time.Time { return now.Add(time.Minute) }
+
+	if got := m.cardElapsed(card()); got != "" {
+		t.Errorf("while waiting the card shows %q, want nothing", got)
+	}
+
+	m, _ = update(m, letter('y'))
+	<-reply
+	m.now = func() time.Time { return now.Add(time.Minute + 3*time.Second) }
+	if got := m.cardElapsed(card()); got != "3s" {
+		t.Errorf("once allowed the card shows %q, want the 3s it has run", got)
+	}
+}
