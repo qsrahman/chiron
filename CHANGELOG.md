@@ -26,6 +26,15 @@ All notable changes to the codebase are documented in this file. Format follows 
   such, before anything is asked.
 - `web_fetch` and `web_search` send no `Referer` after a redirect.
 
+### Fixed
+
+- An error in the chat was cut to one line, losing the server's reason and the hint at its end; it is now wrapped, up to
+  10 lines.
+- The file line of a diff dialog was broken in the middle of a word.
+- A tool card showed a list of objects, such as the todo list, as a scrap of JSON; it now counts the items.
+- The closed card of a failed shell command said only how it ended, such as `exit 1`; it now shows the last line the
+  command complained with too.
+
 ### Changed
 
 - A reply that reaches the output limit while it calls tools no longer ends the turn: the calls are not run, and the

@@ -99,7 +99,11 @@ func (m *Model) colourDiff(diff string) string {
 		case inHunk && strings.HasPrefix(line, "-"):
 			style = m.sty.diffDelete
 		}
-		for row := range strings.SplitSeq(ansi.Hardwrap(line, m.modalInnerWidth(), true), "\n") {
+		wrapped := ansi.Hardwrap(line, m.modalInnerWidth(), true)
+		if !inHunk { // the line that names the file reads better wrapped between its words; the code must stay as it is
+			wrapped = ansi.Wrap(line, m.modalInnerWidth(), "/")
+		}
+		for row := range strings.SplitSeq(wrapped, "\n") {
 			out = append(out, style.Render(row))
 		}
 	}

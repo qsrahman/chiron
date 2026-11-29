@@ -1069,6 +1069,11 @@ def shell_tool():
         proof = os.path.join(scratch, "proof.txt")
         t.expect(os.path.exists(proof) and "key-is-absent" in open(proof).read(), "the command saw the API key, or did not run")
 
+        ask_for_tool(t, "Use the shell tool to run exactly this command: echo first-line >&2; echo the-real-cause >&2; exit 3")
+        answer(t, "y")
+        deny_further(t)
+        t.contains("exit 3 · the-real-cause", "the closed card of a failed command does not show the cause")
+
         marker = os.path.join(scratch, "pid")
         ask_for_tool(t, "Use the shell tool to run exactly this command: echo $$ > pid; sleep 90")
         answer(t, "y")

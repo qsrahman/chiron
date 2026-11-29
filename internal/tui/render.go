@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -104,13 +105,32 @@ func (m *Model) renderEntry(e entry, width int) string {
 	case roleNotice:
 		return indent(m.sty.notice.Render(e.text), gutter)
 	case roleError:
-		return indent(m.sty.badge.Render("ERROR")+" "+m.sty.errorText.Render(ansi.Truncate(e.text, width-gutter-8, "…")), gutter)
+		return indent(m.errorBlock(e.text, width-gutter), gutter)
 	case roleTool:
 		return m.renderTool(e)
 	case roleInfo:
 		return m.renderInfo(e, width)
 	}
 	return indent(m.markdownText(e.text, width-gutter), gutter)
+}
+
+// maxErrorLines bounds an error on screen: a server may answer with a dump of pages.
+const maxErrorLines = 10
+
+// errorBlock is an error after its badge, wrapped so that all of it can be read: what went wrong and what to do about
+// it are often at the end.
+func (m *Model) errorBlock(text string, width int) string {
+	badge := m.sty.badge.Render("ERROR") + " "
+	margin := lipgloss.Width(badge)
+	room := max(1, width-margin)
+	lines := strings.Split(ansi.Wrap(strings.ReplaceAll(text, "\t", "    "), room, ""), "\n")
+	if hidden := len(lines) - maxErrorLines; hidden > 0 {
+		lines = append(lines[:maxErrorLines], fmt.Sprintf("… (%d more lines)", hidden))
+	}
+	for i, line := range lines {
+		lines[i] = m.sty.errorText.Render(line)
+	}
+	return badge + strings.Join(lines, "\n"+strings.Repeat(" ", margin))
 }
 
 // markdownText renders assistant text: fenced code blocks as shaded bands, the rest as markdown, or as wrapped plain

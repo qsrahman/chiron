@@ -325,7 +325,9 @@ When the model calls a tool, a card appears in the transcript: a spinner while i
 tool name, its main argument and the others as `key=value`. Cards are **closed by default**: one line each, with
 what the call came to at the right end (`12 lines`, how long it took if it was slow, `cancelled` or `denied by you`).
 A run of calls reads as a list, with no blank lines between the cards. Open a card (see above) to see the whole
-output on a shaded band. A failure shows an `ERROR` badge and the first line of the error even while closed. For an
+output on a shaded band. A failure shows an `ERROR` badge and the first line of the error even while closed; for a
+failed `shell` command that line also gives the last thing it wrote to stderr (or else to stdout), as in
+`exit 1 · main.go:3:8: undefined: x`. For an
 MCP tool the server is muted: `docs → search`. Independent read-only calls run at the same time; anything that could
 change something runs alone, in the order the model asked.
 

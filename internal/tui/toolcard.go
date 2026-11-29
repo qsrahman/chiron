@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -54,10 +56,16 @@ func toolParams(raw string) (main string, rest []string) {
 	return main, rest
 }
 
-// paramValue renders one argument value on a single line.
+// paramValue renders one argument value on a single line. A list of objects, such as the steps of a todo list, is
+// only counted: cut to the width of a header it would be a scrap of JSON.
 func paramValue(v any) string {
 	if s, ok := v.(string); ok {
 		return singleLine(s)
+	}
+	if list, ok := v.([]any); ok && len(list) > 0 {
+		if _, objects := list[0].(map[string]any); objects {
+			return plural(len(list), "item")
+		}
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -212,7 +220,13 @@ func (m *Model) failureLines(e entry, width int) []string {
 	message := strings.TrimPrefix(strings.TrimSpace(e.output), "error: ")
 	badge := m.sty.badge.Render("ERROR")
 	lines := strings.Split(ansi.Strip(message), "\n")
-	out := []string{badge + " " + m.sty.errorText.Render(ansi.Truncate(lines[0], width-ansi.StringWidth(badge)-1, "…"))}
+	first := lines[0]
+	if e.name == "shell" && !e.expanded {
+		if cause := commandCause(lines); cause != "" {
+			first += " · " + cause
+		}
+	}
+	out := []string{badge + " " + m.sty.errorText.Render(ansi.Truncate(first, width-ansi.StringWidth(badge)-1, "…"))}
 	if !e.expanded {
 		return out
 	}
@@ -220,6 +234,32 @@ func (m *Model) failureLines(e entry, width int) []string {
 		out = append(out, "  "+m.sty.errorText.Render(ansi.Truncate(line, width-2, "…")))
 	}
 	return out
+}
+
+// commandStatus is how the result of a shell command that ran and failed begins (see the shell tool).
+var commandStatus = regexp.MustCompile(`^(exit \d+$|killed by signal:|stopped:)`)
+
+// commandCause is the line of a failed command that most likely says why: the last one it wrote to stderr, or to
+// stdout if there is nothing else. The first line only says how it ended. It is "" for a call that never ran, and for
+// a command that wrote nothing.
+func commandCause(lines []string) string {
+	if !commandStatus.MatchString(lines[0]) {
+		return ""
+	}
+	var stdout, stderr string
+	last := &stdout
+	for _, line := range lines[1:] {
+		switch line = strings.TrimSpace(line); {
+		case line == "[stdout]":
+			last = &stdout
+		case line == "[stderr]":
+			last = &stderr
+		case line == "", strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]"): // a note of the tool's
+		default:
+			*last = strings.ReplaceAll(line, "\t", " ")
+		}
+	}
+	return cmp.Or(stderr, stdout)
 }
 
 // bandLines shows the whole output on a background band.
