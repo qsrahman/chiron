@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -239,9 +240,11 @@ func (m *Model) failureLines(e entry, width int) []string {
 // commandStatus is how the result of a shell command that ran and failed begins (see the shell tool).
 var commandStatus = regexp.MustCompile(`^(exit \d+$|killed by signal:|stopped:)`)
 
-// commandCause is the line of a failed command that most likely says why: the last one it wrote to stderr, or to
-// stdout if there is nothing else. The first line only says how it ended. It is "" for a call that never ran, and for
-// a command that wrote nothing.
+// commandCause is the line of a failed command that most likely says why: the last one with a word or number in it
+// that it wrote to stderr, or to stdout if there is nothing else. A line without one, such as a compiler's caret or
+// the "+" under a finding of git diff --check, explains nothing by itself, and neither do the FAIL lines that close
+// the output of go test. The first line only says how it ended. It is "" for a call that never ran, and for a command
+// that wrote nothing of use.
 func commandCause(lines []string) string {
 	if !commandStatus.MatchString(lines[0]) {
 		return ""
@@ -254,13 +257,16 @@ func commandCause(lines []string) string {
 			last = &stdout
 		case line == "[stderr]":
 			last = &stderr
-		case line == "", strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]"): // a note of the tool's
+		case !strings.ContainsFunc(line, isWordRune), line == "FAIL", strings.HasPrefix(line, "FAIL\t"): // go test's verdict
+		case strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]"): // a note of the tool's
 		default:
 			*last = strings.ReplaceAll(line, "\t", " ")
 		}
 	}
 	return cmp.Or(stderr, stdout)
 }
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // bandLines shows the whole output on a background band.
 func (m *Model) bandLines(e entry, width int) []string {

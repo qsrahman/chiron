@@ -33,7 +33,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 - The file line of a diff dialog was broken in the middle of a word.
 - A tool card showed a list of objects, such as the todo list, as a scrap of JSON; it now counts the items.
 - The closed card of a failed shell command said only how it ended, such as `exit 1`; it now shows the last line the
-  command complained with too.
+  command complained with too, passing over lines with no word in them, such as the `+` of `git diff --check`,
+  and over the `FAIL` lines that end the output of `go test`.
 
 ### Changed
 
