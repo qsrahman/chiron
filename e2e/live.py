@@ -958,6 +958,68 @@ def todo():
         t.close()
 
 
+def todo_carried_over():
+    """A list whose call the history has dropped still reaches the model: it can quote the steps and finish them."""
+    t = start()
+    try:
+        t.wait_for("mcp 1/1", 30)
+        for p in ("Use the todo tool once to write a plan for painting a fence: exactly three steps of at most four words each, "
+                  "the first in_progress and the other two pending. Then reply with just OK.",
+                  "You must call the todo tool with those three steps. Do not answer in words first."):
+            t.type(p)
+            try:
+                t.wait_for("todo · ", 60)
+                break
+            except Failure:
+                settle(t, "no todo call")
+        else:
+            raise Skip("the model did not call the todo tool")
+        t.idle()
+        # The panel is the one place the steps are written on screen: the prompt does not name them.
+        steps = [m.group(1).strip() for m in (re.match(r"\s*[▸○] (.+)", l) for l in t.lines) if m]
+        t.expect(len(steps) == 3, f"the panel shows {steps}, not three steps")
+        # After this turn is saved, the call that set the list is no longer part of the conversation.
+        say(t, "Reply with just OK.", "a turn in between")
+
+        t.type("/clear")
+        say(t, "Do not call any tool. Quote the exact text of every step of your todo list, one per line.", "quoting the list")
+        said = " ".join(t.text.split("todo · ")[0].split()).lower()
+        for step in steps:
+            t.expect(step.lower() in said, f"the model does not know the step {step!r}")
+
+        t.type("Call the todo tool once with the same three steps all marked completed. Then reply with just OK.")
+        t.wait_for("Working", 20)
+        t.idle()
+        t.expect("todo · " not in t.text, "the panel stays after every step is completed")
+        invariants(t, "after finishing the carried list")
+        return t
+    finally:
+        t.close()
+
+
+def output_limit():
+    """A call that the output limit cuts off is not run: the user is told, nothing is written, and the chat goes on."""
+    scratch = tempfile.mkdtemp(prefix="cut-", dir=WORK)
+    t = start(servers={}, config="cut", cwd=scratch, max_output_tokens=300)
+    try:
+        t.type("Call the write_file tool once to create words.txt holding 600 different English words, one per line. "
+               "Pass all 600 words in that one call; do not shorten or split it.")
+        try:
+            t.wait_for("reached the output limit", 90, "the notice about a cut reply")
+        except Failure:
+            if "Approval needed" in t.text or "incomplete" in t.text:
+                raise
+            raise Skip("the model's reply was not cut off while calling a tool")
+        deny_further(t)  # a shorter call that gets through must still ask, and is refused
+        invariants(t, "after a cut reply")
+        t.expect(not os.path.exists(os.path.join(scratch, "words.txt")), "a file was written although no call was allowed")
+        say(t, "Reply with exactly: STILL-HERE", "the turn after a cut reply")
+        t.contains("STILL-HERE")
+        return t
+    finally:
+        t.close()
+
+
 def file_tools():
     """The built-in file tools: the dialog shows the diff, what is allowed reaches the disk, and reading does not ask."""
     scratch = tempfile.mkdtemp(prefix="files-", dir=WORK)
@@ -1060,7 +1122,7 @@ def web_tools():
 
 
 SCENARIOS = [startup_and_chat, clipboard_and_title, markdown, approval_and_cards, queue_and_cancel, commands, restart_after_death, scrolling,
-             file_tools, shell_tool, web_tools,
+             file_tools, shell_tool, web_tools, todo_carried_over, output_limit,
              resize, quit_protection, multiline_input, long_output_card, failing_server_and_flags, non_interactive,
              compact, sessions, prompt_history, todo, toolbox_startup, toolbox_files, toolbox_shell, toolbox_fetch_and_search, toolbox_large_output]
 
