@@ -629,6 +629,19 @@ From the second run (the project's next phase, same model and server):
   call (5.3) has nothing to nest. (Naming the given arguments in the "missing path" error was tried and not adopted: both
   wordings were corrected 10 of 10 times in a single-step test.)
 
+From the third run (Phase 2, same model and server):
+
+- **The nested `edit_file` ended a turn.** The model put `path` inside an edit again and, with that failed call in its
+  context, sent it eight more times until the loop guard stopped the turn. Replaying the captured request: 2 of 12 first
+  attempts misplaced it, and 12 of 12 did after one failure, whatever the error said and with `path` listed first. The
+  same context with a flat definition (`path`, `old_text`, `new_text`) gave 21 edits without a misplaced field in 24
+  first attempts (3 updated the todo list instead) and 24 of 24 correct after the failure. Section 5.3's flat shape
+  is a requirement, not a taste.
+- **A pinned dependency can be too old for the compiler** (sol2 3.3.0 on a recent Clang). The model searched, then named
+  a branch that does not exist: a tag it writes is a guess until something has listed the tags.
+- **A build that passes proves little.** The first Phase 2 code built, reported itself verified, left the script sandbox
+  open, crashed on a bad script and could never see a button pressed.
+
 For the verification of 5.7:
 
 - A denied call is not sent again. Once in this run the model asked again with nearly the same edit right after the
