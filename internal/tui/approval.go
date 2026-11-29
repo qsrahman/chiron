@@ -158,7 +158,8 @@ func (m *Model) approvalBody() (view string, buttonRow int) {
 
 	covers := "every call to " + a.req.Tool
 	if a.req.GrantKey != "" {
-		covers = a.req.Tool + ": " + escape(a.req.GrantKey) // as exact as the details: it may be the command itself
+		// As exact as the details, since it may be the command itself; on one line, since the dialog has one for it.
+		covers = a.req.Tool + ": " + strings.ReplaceAll(escape(a.req.GrantKey), "\n", `\n`)
 	}
 
 	buttons := make([]string, len(choices))

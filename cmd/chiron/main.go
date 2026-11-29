@@ -145,7 +145,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 			return fmt.Errorf("setting up the file tools: %w", err)
 		}
 		defer files.Close()
-		builtins = files.Tools()
+		builtins = append(files.Tools(), files.ShellTools(os.TempDir())...)
 	}
 	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), len(builtins) > 0)
 	if err != nil {

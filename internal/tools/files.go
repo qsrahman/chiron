@@ -29,10 +29,11 @@ func description(tool string) string {
 // maxSuggestions is how many close names a "file not found" error offers.
 const maxSuggestions = 3
 
-// Files are the built-in file tools and what they share: the directories they may use, and which files the model has
-// seen, which write_file asks about before it overwrites one.
+// Files are the built-in tools that work on this machine and what they share: the directories they may use, which
+// files the model has seen, which write_file asks about before it overwrites one, and the commands that are running.
 type Files struct {
-	roots roots
+	roots   roots
+	running processes
 
 	mu   sync.Mutex // read_file calls run at the same time
 	seen map[string]stamp
@@ -87,8 +88,12 @@ func OpenFiles(workDir string, others ...string) (*Files, error) {
 	return &Files{roots: rs, seen: map[string]stamp{}}, nil
 }
 
-// Close releases the directories.
-func (f *Files) Close() { f.roots.close() }
+// Close kills the commands still running, as when the program quits in the middle of one, and releases the
+// directories.
+func (f *Files) Close() {
+	f.running.killAll()
+	f.roots.close()
+}
 
 // Tools returns the file tools.
 func (f *Files) Tools() []Tool { return []Tool{f.readTool(), f.writeTool(), f.editTool()} }

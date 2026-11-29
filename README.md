@@ -1,18 +1,19 @@
 # chiron
 
 A terminal AI coding agent in Go. It uses the OpenAI Responses API and a Bubble Tea TUI. It reads, writes and edits
-files on your machine with its own tools, takes more tools from MCP servers you configure, and keeps its own todo
-list; built-in shell and web tools are planned.
+files and runs shell commands on your machine with its own tools, takes more tools from MCP servers you configure, and
+keeps its own todo list; built-in web tools are planned.
 
-> **Status: v0.13.0, plus the built-in file tools (not released yet).** You can chat with the model in a terminal UI or
-> send a single prompt from the command line, let it read and change files in the directory you start it in (every
-> change asks for your approval), give it more tools by configuring MCP servers, resume and manage saved sessions, and
-> watch the model's todo list. The built-in shell and web tools are the next phases (see [PLAN.md](PLAN.md)): until
-> then it runs no commands without an MCP server. This README is updated as each phase lands.
+> **Status: v0.13.0, plus the built-in file and shell tools (not released yet).** You can chat with the model in a
+> terminal UI or send a single prompt from the command line, let it read and change files in the directory you start it
+> in and run commands (every change and every command asks for your approval), give it more tools by configuring MCP
+> servers, resume and manage saved sessions, and watch the model's todo list. The built-in web tools are a later phase
+> (see [PLAN.md](PLAN.md)). This README is updated as each phase lands.
 
 ## Requirements
 
 - Go 1.27 or newer
+- macOS or Linux for the `shell` tool (it needs `sh`); on another system it is not offered
 - An OpenAI API key in `OPENAI_API_KEY` (or `api_key` in the config file). Not needed when `base_url` points
   at a local server that does not require one.
 
@@ -69,8 +70,9 @@ and the old list stays. The tool never asks for approval, since it changes nothi
 
 ## File tools
 
-Three tools are built in. They are on by default; `"builtin_tools": false` in the config file, or `--no-builtin` for one
-run, leaves them out. Run chiron in a project directory: they reach everything under the directory you start it in.
+Three file tools and a [shell](#shell-tool) are built in. They are on by default; `"builtin_tools": false` in the
+config file, or `--no-builtin` for one run, leaves them out. Run chiron in a project directory: the file tools reach
+everything under the directory you start it in.
 
 | Tool | Asks first | What it does |
 | --- | --- | --- |
@@ -93,6 +95,27 @@ run, leaves them out. Run chiron in a project directory: they reach everything u
   to it and extended attributes are not carried over. Files over 8 MiB are not edited.
 - **Not through symlinks:** `write_file` and `edit_file` refuse a path that is itself a symlink.
 - **What counts as read:** reading any part of a file, or creating it. `/reset` and resuming a session forget it.
+
+## Shell tool
+
+`shell` runs a command with `sh -c`, each call in a new process. **It is not sandboxed:** an approved command can do
+anything your user account can, anywhere. Read it before you allow it.
+
+- **Every command asks,** showing the command exactly (and the directory and time limit, if the model chose them).
+  Allow for session covers that command in that directory, and no other. `--yes` allows every command.
+- **Where and how long:** it starts in the working directory, or in `cwd`, which must be inside the working or
+  temporary directory (this limits only where it starts). It is stopped after 120 seconds unless the model asks for
+  more with `timeout_s`, up to an hour.
+- **Stopping:** the command runs in its own session, with no input and no terminal, so a program that would ask for a
+  password fails instead. A timeout, Ctrl-C or quitting stops the command and its child processes (`SIGTERM`, then
+  `SIGKILL`). A process that detaches itself into a session of its own survives; the call does not wait for it. There
+  are no background jobs.
+- **Environment:** that of chiron, without `OPENAI_API_KEY`. Everything else is there, variables you exported for MCP
+  servers included, and a command can still read your config file.
+- **Output:** a failed command starts with `exit N` (or why it was stopped) and its card shows an error. Escape codes
+  are removed and progress bars reduced to their last line. Over about 15,000 characters the start and the end are
+  kept, and the whole output is saved to a private file in the temporary directory, which the model can read; such
+  files are removed at startup once they are a day old. A command that writes more than 10 MB is stopped.
 
 ## Queue and tool cards
 
@@ -123,7 +146,8 @@ answered by a stray letter.
 
 With `-p` nobody can answer, so calls that would ask are denied (a notice goes to stderr) unless you pass `--yes`,
 which allows every call for that run. For `write_file` and `edit_file` the details are a diff (see
-[File tools](#file-tools)); allow for session covers every later call of that tool. `read_file` never asks.
+[File tools](#file-tools)); allow for session covers every later call of that tool. For `shell` it covers that one
+command (see [Shell tool](#shell-tool)). `read_file` never asks.
 
 ## MCP servers
 
@@ -291,7 +315,7 @@ chiron [options]
 | `--resume [id]` | | Resume the latest saved conversation of this directory, or the one named `id` (or the only one whose name starts with it). `--resume id` and `--resume=id` both work. With `-p` the session is continued but not added to. |
 | `--no-save` | | Do not save this conversation. |
 | `--no-mcp` | | Start none of the MCP servers of the config file. |
-| `--no-builtin` | | Leave out the built-in file tools. |
+| `--no-builtin` | | Leave out the built-in file and shell tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
 | `--version` | | Print the version and exit. |
 
@@ -361,7 +385,7 @@ Every key is optional. A complete example:
 | `max_context_tokens` | integer | `65536` | The conversation budget: when it is exceeded, old tool output is shortened (see "Context budget"). Negative is an error. |
 | `auto_compact` | bool | `false` | Summarise old turns by itself when the budget is still exceeded. `/compact` does it on demand. |
 | `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing, like `--no-save`. |
-| `builtin_tools` | bool | `true` | Offer the built-in [file tools](#file-tools). Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
+| `builtin_tools` | bool | `true` | Offer the built-in [file](#file-tools) and [shell](#shell-tool) tools. Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -463,15 +487,15 @@ atomically: a failed write leaves the previous one. A conversation that never go
 
 ## Safety
 
-Every file write, file edit and MCP tool call asks for approval (see [Approvals](#approvals)), unless you allowed the
+Every file write, file edit, shell command and MCP tool call asks for approval (see [Approvals](#approvals)), unless you allowed the
 tool for the session, passed `--yes`, or listed an MCP tool in its server's `auto_approve`. Reading a file does not
 ask: the [file tools](#file-tools) are confined to the working and temporary directories, and nothing inside them is
 hidden. What `read_file` returns goes to the model's server. A server you start can do whatever its program can do,
 with the environment of chiron: review what you configure, and note that an MCP tool in `auto_approve` that reaches
 the network could send what was read elsewhere. The todo tool never asks, since it changes nothing outside chiron.
 
-Planned with the built-in shell tool: every command asks for approval. Shell commands will not be sandboxed, so review
-them before approving.
+Shell commands are not sandboxed and are not confined to any directory, so review them before approving: the
+confinement of the file tools does not hold for them.
 
 ## Development
 

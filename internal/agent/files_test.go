@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/qsrahman/chiron/internal/session"
@@ -17,13 +18,14 @@ import (
 func agentWithFiles(t *testing.T, srv *fakeServer) (*Agent, string) {
 	t.Helper()
 	dir := t.TempDir()
-	files, err := tools.OpenFiles(dir)
+	temp := t.TempDir()
+	files, err := tools.OpenFiles(dir, temp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(files.Close)
 	a := New(srv.client(), Settings{Model: "m", Streaming: true}, "", &tools.Registry{})
-	registry, err := a.RegistryFor(files.Tools()...)
+	registry, err := a.RegistryFor(append(files.Tools(), files.ShellTools(temp)...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +98,84 @@ func TestAChangeThatCannotSucceedDoesNotAsk(t *testing.T) {
 		if f := finished(events, id); f.Outcome != CallFailed || !strings.HasPrefix(f.Output, want) {
 			t.Errorf("%s: %q, want it to start %q", id, f.Output, want)
 		}
+	}
+}
+
+// A command is asked about, and cancelling the turn stops it and ends the turn.
+func TestACommandAsksAndACancelledTurnStopsIt(t *testing.T) {
+	srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "shell", map[string]any{"command": "touch started; sleep 60"}))...)
+	a, dir := agentWithFiles(t, srv)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var asked ApprovalRequested
+	var outcome Outcome
+	events := a.Send(ctx, "go")
+	deadline := time.After(15 * time.Second)
+	for open := true; open; {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				open = false
+				break
+			}
+			switch e := e.(type) {
+			case ApprovalRequested:
+				asked = e
+				if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+					t.Error("the command ran before the answer")
+				}
+				e.Reply <- Allow
+				go func() {
+					for ctx.Err() == nil {
+						if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+							cancel()
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}()
+			case ToolFinished:
+				outcome = e.Outcome
+			}
+		case <-deadline:
+			t.Fatal("the turn did not end")
+		}
+	}
+
+	if asked.Details != "touch started; sleep 60" || asked.GrantKey != asked.Details {
+		t.Errorf("asked %+v", asked)
+	}
+	if outcome != CallCancelled {
+		t.Errorf("outcome = %v", outcome)
+	}
+}
+
+func TestAllowedCommandsOfSeveralLinesAreListedOnOne(t *testing.T) {
+	srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "shell", map[string]any{"command": "true\ntrue"}))...)
+	a, _ := agentWithFiles(t, srv)
+
+	for e := range a.Send(context.Background(), "go") {
+		if r, ok := e.(ApprovalRequested); ok {
+			r.Reply <- AllowSession
+		}
+	}
+
+	if got := a.ToolList().Allowed; len(got) != 1 || got[0] != `shell: true\ntrue` {
+		t.Errorf("allowed = %q", got)
+	}
+}
+
+// The longest result of a command passes the cut of the agent whole, so the name of the saved file is never lost.
+func TestACommandResultSurvivesTheOutputCap(t *testing.T) {
+	command := `yes "é stdout" | head -c 100000; yes "é stderr" | head -c 100000 >&2; exit 1`
+	srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "shell", map[string]any{"command": command}))...)
+	a, _ := agentWithFiles(t, srv)
+	a.settings.AutoApprove = true
+
+	output := finished(drain(t, a.Send(context.Background(), "go")), "c1").Output
+
+	if len(output) > maxOutputBytes || strings.Contains(output, "[output cut") || !strings.HasSuffix(output, "with read_file]") {
+		t.Errorf("%d bytes ending %q", len(output), output[max(0, len(output)-200):])
 	}
 }
 

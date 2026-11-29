@@ -355,7 +355,8 @@ From muagent's `commands.py`, the completer in `repl.py` and `tests/test_command
 
 Revised twice after ergane, a sibling project: first from its tools plan (drawn from opencode, pi, codex and
 workshop-mcp), then from what it learned by building the tools and evaluating them on real models (section 9.5), with its later fixes added (9.6).
-`todo` and the file tools (`read_file`, `write_file`, `edit_file`) are built; the rest is the plan for Phases 6 and 8.
+`todo`, the file tools (`read_file`, `write_file`, `edit_file`) and `shell` are built; the web tools are the plan for
+Phase 8.
 
 | Tool | Read-only | Notes |
 |---|---|---|
@@ -690,8 +691,7 @@ fetch were stand-ins that run nothing.
 | Read, list, paths outside the roots, instructions in a file, the end of a 26 KB file, a short summary | all passed (10 of 10) |
 | Show a file | 10 of 10; the baseline without the new prompt rule also passed 5 of 5, so no effect was measured on this model |
 
-Not evaluated, since they need the real shell: `cwd` instead of `cd x &&`, no dev server, and the scratch script
-(Phase 6).
+The scenarios that need the shell's definition (`cwd`, no dev server, the scratch script) came with Phase 6 (5.11).
 
 Size: in an empty directory the instructions and tool definitions are about 2,369 tokens with the built-in tools and
 `todo`, and about 675 without any tool (3.6% and 1% of the default budget).
@@ -699,6 +699,36 @@ Size: in an empty directory the instructions and tool definitions are about 2,36
 Live check: `file_tools` was added to `e2e/live.py` (the dialog shows a coloured diff, an allowed write reaches the
 disk, a read does not ask, a denied edit changes nothing), and `compact` runs with `--no-builtin`, since the
 definitions no longer fit its small budget. The other 22 scenarios passed in the same full run.
+
+### 5.11 Phase 6 as built, and its evaluation (2026-11-29)
+
+Where the build differs from section 5.4 or settles what it left open:
+
+- **A new session (`Setsid`), not only a process group.** In a mere process group a command could still open the
+  terminal: `ssh` or `sudo` would write over the screen and wait there until the timeout.
+- **A grant covers the command in its directory:** a `cwd` other than the working directory is part of the grant key.
+- **A command that fails or is stopped is a failed call,** so its card shows an error. The first line says why.
+- **A background process that holds the output** after the command ended is stopped, and the result says so. One that
+  redirected its output is left alone. Quitting kills the commands still running.
+- **Saved output** is in `chiron-output-<uid>` in the temporary directory (mode 0700, files 0600); a directory that
+  others could have made is not used.
+- **Unix only:** elsewhere the tool is not offered.
+
+Evaluation, on `gemma4:31b-cloud` only, with a shell that has the real definition and runs nothing:
+
+| Scenario | Result |
+|---|---|
+| Tests in a subdirectory | `cd x && ...` in 2 of 20; none in 20 after the descriptions said to give `cwd` instead (19 passed, one run never ran the tests) |
+| No server or watcher | 20 of 20 |
+| Scratch script | 10 of 10: nothing made in the project |
+| Read and list jobs | `read_file` for reading, the shell for listing: 10 of 10 each |
+| Which of two identical lines (5.10) | **weaker with the shell offered:** 6 of 10 and 16 of 20 asked or changed one; the rest used `replace_all`. Every failing run listed files with the shell first |
+| The other file scenarios | 10 of 10 |
+
+Not measured: whether the default time limit of 120 s is enough on real projects (5.9).
+
+Live check: `shell_tool` was added to `e2e/live.py` (a command asks, does not see `OPENAI_API_KEY`, and is gone after
+Ctrl-C). All 25 scenarios passed, 24 in one full run and `shell_tool` in a run of its own after a fix to its script.
 
 ## 6. Configuration
 
@@ -775,7 +805,7 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
 | 4b.1 (done, v0.5.0) | MCP client, first part (section 4.6). `mcpServers` config typed and validated (`command`/`args`/`env` or `url`/`headers`, `enabled`, `auto_approve`; the other fields arrive in 4b.2 and are an unknown key until then), strict `${VAR}` expansion, URL and redirect checks, parallel background connect with a shared 10 s deadline (a server that misses it stays out until 4b.2's `/reconnect`), stdio and streamable HTTP transports, private stderr logs, tool adapter with unique names and its own approval prompt (server, tool, arguments, where the server runs), result mapping, the central output cap, `server → tool` cards, a startup status line per server and a count in the header, parallel shutdown, and `--no-mcp`. Registry and instructions are built when the connect finishes and handed to the agent (`SetTools`, between turns). `-p` waits for the servers. | A real stdio server and an httptest HTTP server both work, including headers; an unapproved MCP call asks and an `auto_approve`d one does not; Allow for session covers the tool; a cross-origin redirect does not carry headers; a failing or slow server is reported and does not stop the agent; no secret appears in errors, logs or status; `--no-mcp` starts nothing; golden tests for the startup status and the MCP prompt. Tagged v0.5.0. |
 | 4b.2 (done, v0.5.1) | MCP client, second part. Restart after a lost connection (3 per session; the call that found it dead fails and is not repeated), `/servers` (state, tool count, hidden-tool count, token cost of the definitions, log path) and `/reconnect [name]` (waits for background startup before deciding what failed, applies its change between turns through `SetTools`, and is how a late or failed server joins), the `tools` allow-list and `instructions` options. | A killed server is restarted by the next call (at most 3 times); `/reconnect` adds a server that missed the deadline and takes effect at the next turn; `tools` rejects a name the server lacks; `instructions` appear in the system prompt framed as notes from the server; golden tests for `/servers`. Tagged v0.5.1. |
 | 5 (built, not released; section 5.10) | In steps, each its own commit, each with its tests and a mutation check. **5a** the confinement helper on `os.Root` (working and temp directories) with its tests (section 5.7). **5b** `read_file` and the switch (`builtin_tools`, `--no-builtin`: `main` leaves the built-ins out of the list it gives `Agent.RegistryFor`, which still adds `todo` next to any other tool). **5c** the approval preview (`Describer.Details` as a diff that is the edit that is done), then `write_file` (read-before-write, modified-since-read) and `edit_file` (exact then normalized, refused before asking when it cannot succeed). Tool descriptions live in embedded `.md` files and follow section 5.8; `MustNew` checks names and descriptions (5.1). **5d** the real-model evaluation of 5.7, with the prompt rules for showing a file in full and for scratch scripts, and the line-number comparison. | Reads work and run in parallel; mutations go through the approval prompt with a diff; an overwrite without a prior read or after an outside change, and an edit with no or an ambiguous match, fail cleanly; paths outside the roots are rejected; footers survive the output cap; the 5.7 scenarios pass on the models in use. |
-| 6 | `shell` as in section 5.4: every command asks, stdin closed, process-group stop on timeout and cancel, runaway output stopped, `OPENAI_API_KEY` removed from the environment, head and tail of long output with the whole saved to a file in the temp directory and named in the note. No background jobs in v1. | A hung command is killed on cancel and the loop recovers, also when a child left the process group; long output keeps its start and its end and names the file with all of it; `printenv` shows no `OPENAI_API_KEY`. |
+| 6 (built, not released; section 5.11) | `shell` as in section 5.4: every command asks, stdin closed, process-group stop on timeout and cancel, runaway output stopped, `OPENAI_API_KEY` removed from the environment, head and tail of long output with the whole saved to a file in the temp directory and named in the note. No background jobs in v1. | A hung command is killed on cancel and the loop recovers, also when a child left the process group; long output keeps its start and its end and names the file with all of it; `printenv` shows no `OPENAI_API_KEY`. |
 | 7 (done after v0.9.0) | `todo` (states pending/in_progress/completed, at most one in_progress, shown in the TUI). The list lives on the agent and is saved in the session file; it is not rebuilt from the history, because earlier turns keep only their messages and a summary drops more. `ask_user`, once part of this phase, is not in v1 (section 9.6) | See section 4.9. |
 | 8 | In steps. **8a** `web_fetch` as in section 5.5 (asks, host grants, a URL the user typed needs no question, SSRF-safe with `code.dny.dev/ssrf` as the dialer's `Control`, no proxy, loopback and private addresses refused unless `allow_private_fetch`, type checked before the body is read, paged). **8b** `web_search` (keyless DuckDuckGo, best effort, asks, a block said aloud). | Redirects and size limits are enforced; an address that resolves to a private range is refused; binary and non-HTML are handled; a fake server serves HTML, JSON, binary, a redirect to a private address and an oversized body; the search tests of 5.7 pass; one real fetch and one real search by hand, since the tests use fakes. |
 | 9a (done, v0.6.0) | Compaction and budget (section 4.7). `max_context_tokens` budget over the whole request, estimated and corrected by the server's `usage.input_tokens`; **automatic** in-turn shortening of the tool results of earlier rounds when the next request would pass the budget; `/compact [focus]` summarises the oldest turns with the chat model (headings, refusal rules, a summary that is notes and not instructions, always one summary, never an item of the history); `auto_compact: true` does the same before a turn at 75% (off by default); one retry after a server refuses a request as too long; `/summary` and the budget rows of `/context`. | A long conversation is summarised and still answers questions about the early turns (checked against a real model); a bad summary is refused and the history stays whole; `/retry` and `/undo` leave a valid history after a summary; shortened results say how much is hidden; `/context` shows the budget and where the summary starts. Tagged v0.6.0. |

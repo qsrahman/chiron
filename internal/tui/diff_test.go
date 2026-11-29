@@ -22,6 +22,18 @@ func diffAsked(t *testing.T, details string) Model {
 	return m
 }
 
+// The key of a grant may be a command of several lines; the dialog has one line for it.
+func TestAGrantKeyOfSeveralLinesStaysOnOne(t *testing.T) {
+	a := &fakeAgent{block: true}
+	m := sized(a, 100, 30)
+	m, _ = typeAndEnter(t, m, "run it")
+	m, _ = update(m, eventMsg{agent.ApprovalRequested{CallID: "c1", Tool: "shell", Summary: "Run a shell command", Details: "cd x\nmake", GrantKey: "cd x\nmake", Reply: make(chan agent.Decision, 1)}})
+
+	if got := screen(m); !strings.Contains(got, `For the session: shell: cd x\nmake`) {
+		t.Errorf("screen:\n%s", got)
+	}
+}
+
 func TestGoldenDiffModal(t *testing.T) {
 	m := diffAsked(t, "/work/main.go\n@@ -1,3 +1,3 @@\n func main() {\n-\told()\n+\tnew()\n }")
 

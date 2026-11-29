@@ -76,7 +76,8 @@ func (a *Agent) ToolList() ToolList {
 		if g.key == "" {
 			l.Allowed = append(l.Allowed, g.tool)
 		} else {
-			l.Allowed = append(l.Allowed, fmt.Sprintf("%s: %s", g.tool, g.key))
+			// A command of several lines is listed on one.
+			l.Allowed = append(l.Allowed, fmt.Sprintf("%s: %s", g.tool, strings.ReplaceAll(g.key, "\n", `\n`)))
 		}
 	}
 	slices.SortFunc(l.Allowed, strings.Compare)

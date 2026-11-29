@@ -8,7 +8,7 @@ Read [PLAN.md](PLAN.md) first for goals, decisions and the phase table.
 cmd/chiron/     main: flags, wiring, -p mode
 internal/config/    config file, env and flag precedence
 internal/agent/     loop, events, history, system prompt (no UI imports)
-internal/tools/     Tool interface, MustNew, Registry, the todo list and its tool, the file tools (descriptions in descriptions/*.md)
+internal/tools/     Tool interface, MustNew, Registry, the todo list and its tool, the file and shell tools (descriptions in descriptions/*.md)
 internal/tui/       Bubble Tea chat UI (model, theme, layout, cards, chrome; golden tests in testdata/)
 internal/mcp/       MCP servers adapted to tools.Tool: connect, adapter, results, transports (Phase 4b)
 internal/session/   saved conversations: private files, atomic writes, list, load and prune (Phase 9b)
@@ -133,8 +133,15 @@ text from a redraw, no leftover stand-in character, no banner.
   records it; `Forget` (`tools.Forgetter`) is called when the conversation is replaced (`/reset`, a resume).
 - **A tool result keeps under 20 KiB** by itself (`read_file` caps at 16,000 bytes), so its footer survives; a test in
   `internal/agent/files_test.go` proves it.
-- **Evaluation on real models:** `TestRealAPIFileTools` and `TestRealAPIFileToolsComparisons` (integration tag) run the
-  scenarios of PLAN.md section 5.7; run them after changing a tool description or the prompt's rules about tools.
+- **The shell** (`shell.go`, unix only; `shell_other.go` offers nothing elsewhere) runs each command in its own
+  session (`Setsid`): a process group to stop whole, and no terminal. Stopping is `SIGTERM` to the group, `WaitDelay`
+  for the output, then `endGroup`; `Files.Close` kills what still runs. A failed or stopped command is a Go error whose
+  first line says why; a cancel returns `context.Canceled`. Output goes through `outputStore.render`, which keeps it
+  under the agent's cut and saves the whole of a long one. Tests start real processes: check that none survives.
+- **Evaluation on real models:** `TestRealAPIFileTools` and `TestRealAPIFileToolsComparisons` (integration tag) run
+  the scenarios of PLAN.md section 5.7; run them after changing a tool description or the prompt's rules about tools.
+  Their shell is `standInShell`, with the real definition, and runs nothing: never let an evaluation run a command a
+  model wrote.
 - **`agent.Send` contract:** the caller must read the returned channel until it closes (the last event is `Done`
   or `Error`); cancel the context to stop early. History changes only when a turn succeeds.
 - **TUI conventions.** Bubble Tea copies the model on every `Update`, so keep it a plain value: no

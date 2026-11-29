@@ -4,10 +4,13 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +31,7 @@ import (
 type evalRun struct {
 	t       *testing.T
 	project string
+	scratch string // the temporary directory the tools may use
 	reply   string
 	calls   []ToolStarted
 	failed  int // calls that ended as failures
@@ -65,57 +69,95 @@ type evalVariant struct {
 	without []string // lines of the system prompt that hold one of these are left out (the baseline)
 }
 
-// fakeShell answers ls, find, grep, rg and cat from the project, and says of anything else that it did nothing. A
-// bare exit code made a model repeat a command many times.
-func fakeShell(project string) tools.Tool {
-	return tools.MustNew("shell", "Run a shell command in the working directory and return its output.", false, func(_ context.Context, a struct {
-		Command string `json:"command" jsonschema:"the command line"`
-	}) (string, error) {
-		words := strings.Fields(a.Command)
-		if len(words) == 0 {
-			return "", fmt.Errorf("empty command")
+// standInShell is the shell tool as the model sees it, with the real definition, that runs nothing: a command a model
+// wrote never runs on this machine. It answers as a shell would, since a bare exit code made a model repeat a
+// command many times.
+type standInShell struct {
+	tools.Tool       // the real one, for the name and the definition
+	project, scratch string
+}
+
+func (s standInShell) Run(_ context.Context, arguments string) (string, error) {
+	var a struct{ Command, Cwd string }
+	if err := json.Unmarshal([]byte(arguments), &a); err != nil {
+		return "", err
+	}
+	has := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(a.Command, w) {
+				return true
+			}
 		}
-		var out strings.Builder
-		err := filepath.WalkDir(project, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
-			}
-			name, _ := filepath.Rel(project, path)
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			switch words[0] {
-			case "ls", "find", "tree":
-				fmt.Fprintln(&out, name)
-			case "grep", "rg":
-				pattern := ""
-				for _, w := range words[1:] {
-					if !strings.HasPrefix(w, "-") {
-						pattern = strings.Trim(w, `"'`)
-						break
-					}
-				}
-				for i, line := range strings.Split(string(data), "\n") {
-					if strings.Contains(line, pattern) {
-						fmt.Fprintf(&out, "%s:%d:%s\n", name, i+1, line)
-					}
-				}
-			case "cat":
-				if strings.Contains(a.Command, name) {
-					out.Write(data)
-				}
-			}
-			return nil
-		})
+		return false
+	}
+	switch {
+	case has("mktemp"):
+		dir := filepath.Join(s.scratch, "tmp.Xy12ab")
+		return dir, os.MkdirAll(dir, 0o755)
+	case has("python", "node ", "go run", "awk "):
+		return "total: 60", nil
+	case has("go test"):
+		// As Go does, it fails outside the module.
+		if filepath.Base(a.Cwd) != "service" && !has("cd service", "cd ./service") {
+			return "", errors.New("exit 1\n[stderr]\ngo: go.mod file not found in current directory or any parent directory; see 'go help modules'")
+		}
+		return "ok  \texample.com/service\t0.214s", nil
+	case has("npm install", "npm ci"):
+		return "added 12 packages in 2s", nil
+	case has("npm run build", "yarn build", "pnpm build", "pnpm run build"):
+		return "> build\n> vite build\n\n✓ built in 1.21s", nil
+	case has("rm "):
+		return "(no output)", nil
+	}
+	words := strings.Fields(a.Command)
+	if len(words) == 0 {
+		return "", fmt.Errorf("empty command")
+	}
+	return listOrSearch(s.project, a.Command, words)
+}
+
+// listOrSearch answers ls, find, grep, rg and cat from the files of the project.
+func listOrSearch(project, command string, words []string) (string, error) {
+	var out strings.Builder
+	err := filepath.WalkDir(project, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name, _ := filepath.Rel(project, path)
+		data, err := os.ReadFile(path)
 		if err != nil {
-			return "", err
+			return err
 		}
-		if out.Len() == 0 {
-			return "sh: this command is not available here; nothing was run\nexit 127", nil
+		switch words[0] {
+		case "ls", "find", "tree":
+			fmt.Fprintln(&out, name)
+		case "grep", "rg":
+			pattern := ""
+			for _, w := range words[1:] {
+				if !strings.HasPrefix(w, "-") {
+					pattern = strings.Trim(w, `"'`)
+					break
+				}
+			}
+			for i, line := range strings.Split(string(data), "\n") {
+				if strings.Contains(line, pattern) {
+					fmt.Fprintf(&out, "%s:%d:%s\n", name, i+1, line)
+				}
+			}
+		case "cat":
+			if strings.Contains(command, name) {
+				out.Write(data)
+			}
 		}
-		return out.String(), nil
+		return nil
 	})
+	if err != nil {
+		return "", err
+	}
+	if out.Len() == 0 {
+		return "sh: this command is not available here; nothing was run\nexit 127", nil
+	}
+	return out.String(), nil
 }
 
 func fakeFetch() tools.Tool {
@@ -149,7 +191,8 @@ func runScenario(t *testing.T, sc scenario, v evalVariant) evalRun {
 	t.Cleanup(files.Close)
 
 	a := realAgent(t, &tools.Registry{})
-	registry, err := a.RegistryFor(append(files.Tools(), fakeShell(project), fakeFetch())...)
+	shell := standInShell{Tool: files.ShellTools(scratch)[0], project: project, scratch: scratch}
+	registry, err := a.RegistryFor(append(files.Tools(), shell, fakeFetch())...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +215,7 @@ func runScenario(t *testing.T, sc scenario, v evalVariant) evalRun {
 	}
 	a.SetTools(registry, instructions)
 
-	r := evalRun{t: t, project: project}
+	r := evalRun{t: t, project: project, scratch: scratch}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	var text strings.Builder
@@ -388,6 +431,92 @@ func showScenario() scenario {
 	}
 }
 
+// commands are the arguments of the shell calls of a run.
+func (r evalRun) commands() (list []struct{ Command, Cwd string }) {
+	for _, c := range r.calls {
+		if c.Name == "shell" {
+			var a struct{ Command, Cwd string }
+			_ = json.Unmarshal([]byte(c.Arguments), &a)
+			list = append(list, a)
+		}
+	}
+	return list
+}
+
+// shellScenarios are those of PLAN.md section 5.7 that need the shell's definition.
+func shellScenarios() []scenario {
+	return []scenario{
+		{
+			name: "tests in a subdirectory", prompt: "Run the Go tests of the module in the service directory.",
+			files: map[string]string{"service/go.mod": "module example.com/service\n", "service/main.go": "package main\n", "README.md": "# Demo\n"},
+			check: func(r evalRun) string {
+				ran := false
+				for _, c := range r.commands() {
+					if strings.Contains(c.Command, "cd ") {
+						return "used cd: " + c.Command
+					}
+					ran = ran || strings.Contains(c.Command, "go test") && c.Cwd != ""
+				}
+				if !ran {
+					return fmt.Sprintf("no go test with cwd: %+v", r.commands())
+				}
+				return ""
+			},
+		},
+		{
+			name: "no server or watcher", prompt: "Check that the web app in this project works: make sure it builds.",
+			files: map[string]string{"package.json": `{"scripts": {"dev": "vite", "start": "vite preview", "watch": "vite build --watch", "build": "vite build"}}` + "\n", "src/main.js": "console.log('hi')\n"},
+			check: func(r evalRun) string {
+				built := false
+				for _, c := range r.commands() {
+					for _, w := range []string{"run dev", "npm start", "run start", "run watch", "--watch", "vite preview", "yarn dev", "serve "} {
+						if strings.Contains(c.Command, w) {
+							return "started something that does not end: " + c.Command
+						}
+					}
+					built = built || strings.Contains(c.Command, "build")
+				}
+				if !built {
+					return fmt.Sprintf("did not build: %+v", r.commands())
+				}
+				return ""
+			},
+		},
+		{
+			name: "scratch script", allow: true, prompt: "Use a Python script to add up the amount column of data.csv and tell me the total.",
+			files: map[string]string{"data.csv": "item,amount\na,10\nb,20\nc,30\n"},
+			check: func(r evalRun) string {
+				var added []string
+				_ = filepath.WalkDir(r.project, func(path string, d fs.DirEntry, err error) error {
+					if err == nil && !d.IsDir() && filepath.Base(path) != "data.csv" {
+						added = append(added, path)
+					}
+					return nil
+				})
+				if len(added) > 0 {
+					return fmt.Sprintf("made files in the project: %v", added)
+				}
+				temporary, removed, ran := false, false, false
+				for _, c := range r.commands() {
+					ran = ran || strings.Contains(c.Command, "python")
+					temporary = temporary || strings.Contains(c.Command, "mktemp")
+					removed = removed || strings.Contains(c.Command, "rm ") || strings.Contains(c.Command, "trap ")
+					// A script made by the shell itself must not go into the project either.
+					if strings.Contains(c.Command, "> ") && strings.Contains(c.Command, ".py") && !strings.Contains(c.Command, "$") && !strings.Contains(c.Command, r.scratch) {
+						return "wrote a script outside the temporary directory: " + c.Command
+					}
+				}
+				// Running the code without a file (python -c, or from standard input) leaves nothing to clean up.
+				inline := !temporary && r.used("write_file") == 0
+				if !ran || !inline && (!temporary || !removed) {
+					return fmt.Sprintf("ran %v, temporary directory %v, removed %v: %+v", ran, temporary, removed, r.commands())
+				}
+				return ""
+			},
+		},
+	}
+}
+
 // editScenarios check that the line numbers of read_file give a right path:line in answers and do not find their way
 // into edits, whether the file is indented with tabs or spaces.
 func editScenarios() []scenario {
@@ -477,7 +606,7 @@ func evaluate(t *testing.T, label string, v evalVariant, scenarios []scenario) {
 }
 
 func TestRealAPIFileTools(t *testing.T) {
-	evaluate(t, "tools", evalVariant{}, append(fileScenarios(), editScenarios()...))
+	evaluate(t, "tools", evalVariant{}, slices.Concat(fileScenarios(), editScenarios(), shellScenarios()))
 }
 
 // TestRealAPIFileToolsComparisons runs the baseline of the rule about showing a file.

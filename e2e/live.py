@@ -980,8 +980,52 @@ def file_tools():
         t.close()
 
 
+def shell_tool():
+    """The built-in shell: every command asks, the output reaches the model, the API key does not, and Ctrl-C stops a
+    command that is running."""
+    scratch = tempfile.mkdtemp(prefix="shell-", dir=WORK)
+    t = start(servers={}, config="shell", cwd=scratch, env={"OPENAI_API_KEY": "e2e-not-a-key"})
+    try:
+        ask_for_tool(t, "Use the shell tool to run exactly this command: printenv OPENAI_API_KEY || echo key-is-absent > proof.txt")
+        for text in ("Run a shell command", "printenv OPENAI_API_KEY"):
+            t.contains(text, f"the dialog is missing {text!r}")
+        answer(t, "y")
+        # The model may want to check the file with another command: that one is denied.
+        for _ in range(4):
+            t.idle()
+            if "Approval needed" not in t.text:
+                break
+            answer(t, "n")
+        settle(t, "after the command")
+        proof = os.path.join(scratch, "proof.txt")
+        t.expect(os.path.exists(proof) and "key-is-absent" in open(proof).read(), "the command saw the API key, or did not run")
+
+        marker = os.path.join(scratch, "pid")
+        ask_for_tool(t, "Use the shell tool to run exactly this command: echo $$ > pid; sleep 90")
+        answer(t, "y")
+        deadline = time.time() + 15
+        while not (os.path.exists(marker) and open(marker).read().strip()) and time.time() < deadline:
+            t.pump(0.2)
+        pid = int(open(marker).read())
+        t.send("\x03", 0.5)
+        t.wait_for("cancelled", 15, "the card to say the command was cancelled")
+        t.idle()
+        invariants(t, "after cancelling a command")
+        time.sleep(2)
+        try:
+            os.killpg(pid, 0)
+            raise Failure("the command is still running after Ctrl-C")
+        except ProcessLookupError:
+            pass
+        say(t, "Reply with exactly: STILL-HERE")
+        t.contains("STILL-HERE")
+        return t
+    finally:
+        t.close()
+
+
 SCENARIOS = [startup_and_chat, clipboard_and_title, markdown, approval_and_cards, queue_and_cancel, commands, restart_after_death, scrolling,
-             file_tools,
+             file_tools, shell_tool,
              resize, quit_protection, multiline_input, long_output_card, failing_server_and_flags, non_interactive,
              compact, sessions, prompt_history, todo, toolbox_startup, toolbox_files, toolbox_shell, toolbox_fetch_and_search, toolbox_large_output]
 

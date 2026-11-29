@@ -77,7 +77,7 @@ func TestBuiltinToolsAreOfferedUnlessSwitchedOff(t *testing.T) {
 			}
 			first := string(body)
 			// The todo tool and the guidance about tools come and go with the built-in ones.
-			for _, text := range []string{`"name":"read_file"`, `"name":"todo"`, "# Using tools"} {
+			for _, text := range []string{`"name":"read_file"`, `"name":"shell"`, `"name":"todo"`, "# Using tools"} {
 				if strings.Contains(first, text) != tt.want {
 					t.Errorf("the request holds %q: %v, want %v", text, !tt.want, tt.want)
 				}

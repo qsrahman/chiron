@@ -9,14 +9,17 @@ All notable changes to the codebase are documented in this file. Format follows 
 - Built-in file tools: `read_file` (never asks), `write_file` and `edit_file` (ask first, showing a coloured diff).
   They reach only the working directory and the system's temporary directory. Overwriting a file needs a read of it in
   this session; a change that cannot succeed is refused without asking.
+- A built-in `shell` tool (macOS and Linux): every command asks, runs without input or a terminal, and is stopped with
+  its child processes on a timeout, Ctrl-C or quitting. `OPENAI_API_KEY` is not in its environment. Long output keeps
+  its start and end and is saved whole to a file in the temporary directory.
 - `builtin_tools` in the config file (default `true`) and `--no-builtin` leave the built-in tools out.
 - The system prompt says to show a file, a command's output or a page in full when asked, where scratch scripts go, and
   to ask which place is meant when the text to change is in several.
 
 ### Changed
 
-- **The model can now read your files without MCP servers.** Start chiron in a project directory, or switch the tools
-  off.
+- **The model can now read your files, and ask to run commands, without MCP servers.** Start chiron in a project
+  directory, or switch the tools off.
 
 ## [0.13.0] - 2026-11-29
 
