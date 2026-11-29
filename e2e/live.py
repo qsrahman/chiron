@@ -115,6 +115,18 @@ def answer(t, key):
     t.send(key, 0.4)
 
 
+def deny_further(t, timeout=120):
+    """Waits for the turn to end, denying whatever else the model asks to do on the way."""
+    end = time.time() + timeout
+    while time.time() < end:
+        t.pump(0.5)
+        if "Approval needed" in t.text:
+            answer(t, "n")
+        elif "Working" not in t.text:
+            break
+    t.idle()
+
+
 def row_of(t, text):
     """The index of the first row holding text (not the model's prose about it: give a card's header)."""
     for y, line in enumerate(t.lines):
@@ -990,13 +1002,8 @@ def shell_tool():
         for text in ("Run a shell command", "printenv OPENAI_API_KEY"):
             t.contains(text, f"the dialog is missing {text!r}")
         answer(t, "y")
-        # The model may want to check the file with another command: that one is denied.
-        for _ in range(4):
-            t.idle()
-            if "Approval needed" not in t.text:
-                break
-            answer(t, "n")
-        settle(t, "after the command")
+        deny_further(t)  # the model may want to check the file with another command
+        invariants(t, "after the command")
         proof = os.path.join(scratch, "proof.txt")
         t.expect(os.path.exists(proof) and "key-is-absent" in open(proof).read(), "the command saw the API key, or did not run")
 
@@ -1024,8 +1031,36 @@ def shell_tool():
         t.close()
 
 
+def web_tools():
+    """The built-in web tools: an address the user wrote is fetched without a question, another one and a search ask,
+    and a private address is refused."""
+    t = start(servers={}, config="web", cwd=tempfile.mkdtemp(prefix="web-", dir=WORK))
+    try:
+        t.type("Use web_fetch to fetch https://example.com/ and tell me the page's heading.")
+        t.wait_for("web_fetch", 60)
+        t.idle()
+        invariants(t, "after fetching an address the user wrote")
+        t.lacks("Approval needed", "an address the user wrote asked")
+        t.contains("Example Domain")
+
+        ask_for_tool(t, "Use the web_search tool to search for 'Go programming language' once.")
+        for text in ("Search the web with DuckDuckGo", "Go programming language"):
+            t.contains(text, f"the dialog is missing {text!r}")
+        answer(t, "n")
+        deny_further(t)  # a model may try again
+        invariants(t, "after denying the search")
+
+        t.type("Use web_fetch to fetch http://127.0.0.1/ once and tell me the error it gives.")
+        t.wait_for("not public", 60, "a private address to be refused")
+        t.idle()
+        invariants(t, "after a refused address")
+        return t
+    finally:
+        t.close()
+
+
 SCENARIOS = [startup_and_chat, clipboard_and_title, markdown, approval_and_cards, queue_and_cancel, commands, restart_after_death, scrolling,
-             file_tools, shell_tool,
+             file_tools, shell_tool, web_tools,
              resize, quit_protection, multiline_input, long_output_card, failing_server_and_flags, non_interactive,
              compact, sessions, prompt_history, todo, toolbox_startup, toolbox_files, toolbox_shell, toolbox_fetch_and_search, toolbox_large_output]
 

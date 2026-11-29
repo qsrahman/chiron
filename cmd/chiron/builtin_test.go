@@ -77,7 +77,7 @@ func TestBuiltinToolsAreOfferedUnlessSwitchedOff(t *testing.T) {
 			}
 			first := string(body)
 			// The todo tool and the guidance about tools come and go with the built-in ones.
-			for _, text := range []string{`"name":"read_file"`, `"name":"shell"`, `"name":"todo"`, "# Using tools"} {
+			for _, text := range []string{`"name":"read_file"`, `"name":"shell"`, `"name":"web_fetch"`, `"name":"web_search"`, `"name":"todo"`, "# Using tools"} {
 				if strings.Contains(first, text) != tt.want {
 					t.Errorf("the request holds %q: %v, want %v", text, !tt.want, tt.want)
 				}
@@ -105,6 +105,38 @@ func TestAPromptRunReadsAFileOfTheWorkingDirectoryWithoutAsking(t *testing.T) {
 	}
 	if strings.Contains(errOut.String(), "denied") {
 		t.Errorf("reading asked for approval: %s", errOut.String())
+	}
+}
+
+// The page is on this machine, so it takes the setting; and the user wrote its address, so a -p run needs no --yes.
+func TestAllowPrivateFetchReachesTheWebTool(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "by default", true: "allowed"}[allowed], func(t *testing.T) {
+			isolate(t)
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "the page on this machine")
+			}))
+			t.Cleanup(site.Close)
+			model, requests := callingModel(t, "web_fetch", `"{\"url\":\"`+site.URL+`/\"}"`)
+			cfg := filepath.Join(t.TempDir(), "config.json")
+			content := `{"base_url": "` + model.URL + `", "allow_private_fetch": ` + map[bool]string{false: "false", true: "true"}[allowed] + `}`
+			if err := os.WriteFile(cfg, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut bytes.Buffer
+			if code := run(context.Background(), []string{"-p", "read " + site.URL + "/", "--config", cfg}, &out, &errOut); code != 0 {
+				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
+			}
+
+			second := requests()[1]
+			if got := strings.Contains(second, "the page on this machine"); got != allowed {
+				t.Errorf("fetched = %v: %s", got, second)
+			}
+			if strings.Contains(errOut.String(), "denied") {
+				t.Errorf("an address the user wrote asked: %s", errOut.String())
+			}
+		})
 	}
 }
 

@@ -146,6 +146,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		}
 		defer files.Close()
 		builtins = append(files.Tools(), files.ShellTools(os.TempDir())...)
+		builtins = append(builtins, tools.WebTools(tools.WebOptions{UserAgent: "chiron/" + version, AllowPrivate: cfg.AllowPrivateFetch})...)
 	}
 	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), len(builtins) > 0)
 	if err != nil {

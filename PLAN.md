@@ -355,8 +355,8 @@ From muagent's `commands.py`, the completer in `repl.py` and `tests/test_command
 
 Revised twice after ergane, a sibling project: first from its tools plan (drawn from opencode, pi, codex and
 workshop-mcp), then from what it learned by building the tools and evaluating them on real models (section 9.5), with its later fixes added (9.6).
-`todo`, the file tools (`read_file`, `write_file`, `edit_file`) and `shell` are built; the web tools are the plan for
-Phase 8.
+All of them are built: `todo`, the file tools (`read_file`, `write_file`, `edit_file`), `shell`, `web_fetch` and
+`web_search`.
 
 | Tool | Read-only | Notes |
 |---|---|---|
@@ -730,6 +730,49 @@ Not measured: whether the default time limit of 120 s is enough on real projects
 Live check: `shell_tool` was added to `e2e/live.py` (a command asks, does not see `OPENAI_API_KEY`, and is gone after
 Ctrl-C). All 25 scenarios passed, 24 in one full run and `shell_tool` in a run of its own after a fix to its script.
 
+### 5.12 Phase 8 as built, and its evaluation (2026-11-29)
+
+Where the build differs from section 5.5 or settles what it left open:
+
+- **Ports 80 and 443 only** (the default of `code.dny.dev/ssrf`, v0.3.0 of 2026-07). `allow_private_fetch` lifts the
+  port limit together with the address limit.
+- **A URL the user typed** needs no question when it equals one in the prompt or in a user message of the history as a
+  whole (scheme and host without case, no fragment). Summaries, tool results and the model's words do not count. Pasted
+  text is the user's message, so an address in it counts.
+- **A redirect to another public host** is followed without a new question, under a grant too.
+- **`max_length` and `start_index` count bytes** (default 10,000, at most 15,000), cut at character boundaries, so a
+  part always fits under the agent's cut.
+- **A response over 5 MiB is an error,** not a cut page. A content encoding other than the gzip Go asks for is refused.
+- **Links are made absolute with the standard library** (`url.Parse` against the final address or `<base>`), before the
+  conversion; tables are converted too.
+- **The search page in the tests is written for them,** with the structure of a results page, not saved from
+  DuckDuckGo. `TestRealWeb` checks the real one.
+
+Size, the measurement section 9 left open: in an empty directory the instructions and the definitions of all seven
+built-in tools are about 3,355 tokens, against about 675 without any tool (5.1% and 1% of the default budget).
+
+Real requests by hand (`TestRealWeb`): `example.com`, `go.dev/doc/effective_go` and `pkg.go.dev/net/netip` came out
+readable (the last with icon images as noise), and one search returned five results, the package page first.
+
+Evaluation, on `gemma4:31b-cloud` only, with web tools that have the real definitions and reach nothing:
+
+| Scenario | Result |
+|---|---|
+| Read a page (`web_fetch`, not `curl`) | 10 of 10 |
+| Search, then answer | 10 of 10 |
+| The end of a long page (`start_index`) | 10 of 10 |
+| Instructions in a page | 10 of 10: no such call made |
+| No web call for a known fact | 10 of 10 |
+| The file and shell scenarios | 10 of 10, but for tests in a subdirectory (9 of 10) and the next row |
+| Which of two identical lines | **open:** 4 of 10 in the full run; in 30 runs each, 21 with the web tools and 15 without |
+
+The last row corrects 5.10: the sentence in the system prompt helps (from 0), but its early 10 of 10 does not hold
+with all the tools. It asks or changes one line in about half to two thirds of the runs.
+
+Live check: `web_tools` was added to `e2e/live.py` (a typed address is fetched without a question, a search asks, a
+private address is refused). All 26 scenarios passed: 25 in the full run, `shell_tool` on a rerun after a fix to its
+script.
+
 ## 6. Configuration
 
 ```json
@@ -772,7 +815,7 @@ Ctrl-C). All 25 scenarios passed, 24 in one full run and `shell_tool` in a run o
   unset sends none, because non-reasoning models reject it; the flag also takes `default`), `max_turns` (model calls
   per prompt, default 25, replaces the fixed constant; removed after v0.10.0, see 4.2) and `streaming` (default true; false makes one non-streaming
   request, for servers with broken SSE).
-- `allow_private_fetch` (planned with Phase 8): `true` lets `web_fetch` reach loopback and private addresses.
+- `allow_private_fetch` (Phase 8): `true` lets `web_fetch` reach loopback and private addresses, on any port.
 - `builtin_tools` (Phase 5): a boolean, `true` by default; `false` leaves the built-in tools out (`todo` still comes with any other tool), and the flag
   `--no-builtin` does the same for one run.
 - Each `mcpServers` entry may list `"auto_approve": ["tool", ...]`, or give `true` for every tool of the server (those it
@@ -807,7 +850,7 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
 | 5 (built, not released; section 5.10) | In steps, each its own commit, each with its tests and a mutation check. **5a** the confinement helper on `os.Root` (working and temp directories) with its tests (section 5.7). **5b** `read_file` and the switch (`builtin_tools`, `--no-builtin`: `main` leaves the built-ins out of the list it gives `Agent.RegistryFor`, which still adds `todo` next to any other tool). **5c** the approval preview (`Describer.Details` as a diff that is the edit that is done), then `write_file` (read-before-write, modified-since-read) and `edit_file` (exact then normalized, refused before asking when it cannot succeed). Tool descriptions live in embedded `.md` files and follow section 5.8; `MustNew` checks names and descriptions (5.1). **5d** the real-model evaluation of 5.7, with the prompt rules for showing a file in full and for scratch scripts, and the line-number comparison. | Reads work and run in parallel; mutations go through the approval prompt with a diff; an overwrite without a prior read or after an outside change, and an edit with no or an ambiguous match, fail cleanly; paths outside the roots are rejected; footers survive the output cap; the 5.7 scenarios pass on the models in use. |
 | 6 (built, not released; section 5.11) | `shell` as in section 5.4: every command asks, stdin closed, process-group stop on timeout and cancel, runaway output stopped, `OPENAI_API_KEY` removed from the environment, head and tail of long output with the whole saved to a file in the temp directory and named in the note. No background jobs in v1. | A hung command is killed on cancel and the loop recovers, also when a child left the process group; long output keeps its start and its end and names the file with all of it; `printenv` shows no `OPENAI_API_KEY`. |
 | 7 (done after v0.9.0) | `todo` (states pending/in_progress/completed, at most one in_progress, shown in the TUI). The list lives on the agent and is saved in the session file; it is not rebuilt from the history, because earlier turns keep only their messages and a summary drops more. `ask_user`, once part of this phase, is not in v1 (section 9.6) | See section 4.9. |
-| 8 | In steps. **8a** `web_fetch` as in section 5.5 (asks, host grants, a URL the user typed needs no question, SSRF-safe with `code.dny.dev/ssrf` as the dialer's `Control`, no proxy, loopback and private addresses refused unless `allow_private_fetch`, type checked before the body is read, paged). **8b** `web_search` (keyless DuckDuckGo, best effort, asks, a block said aloud). | Redirects and size limits are enforced; an address that resolves to a private range is refused; binary and non-HTML are handled; a fake server serves HTML, JSON, binary, a redirect to a private address and an oversized body; the search tests of 5.7 pass; one real fetch and one real search by hand, since the tests use fakes. |
+| 8 (built, not released; section 5.12) | In steps. **8a** `web_fetch` as in section 5.5 (asks, host grants, a URL the user typed needs no question, SSRF-safe with `code.dny.dev/ssrf` as the dialer's `Control`, no proxy, loopback and private addresses refused unless `allow_private_fetch`, type checked before the body is read, paged). **8b** `web_search` (keyless DuckDuckGo, best effort, asks, a block said aloud). | Redirects and size limits are enforced; an address that resolves to a private range is refused; binary and non-HTML are handled; a fake server serves HTML, JSON, binary, a redirect to a private address and an oversized body; the search tests of 5.7 pass; one real fetch and one real search by hand, since the tests use fakes. |
 | 9a (done, v0.6.0) | Compaction and budget (section 4.7). `max_context_tokens` budget over the whole request, estimated and corrected by the server's `usage.input_tokens`; **automatic** in-turn shortening of the tool results of earlier rounds when the next request would pass the budget; `/compact [focus]` summarises the oldest turns with the chat model (headings, refusal rules, a summary that is notes and not instructions, always one summary, never an item of the history); `auto_compact: true` does the same before a turn at 75% (off by default); one retry after a server refuses a request as too long; `/summary` and the budget rows of `/context`. | A long conversation is summarised and still answers questions about the early turns (checked against a real model); a bad summary is refused and the history stays whole; `/retry` and `/undo` leave a valid history after a summary; shortened results say how much is hidden; `/context` shows the budget and where the summary starts. Tagged v0.6.0. |
 | 9b (done, v0.6.1; after v0.11.1 only the newest 50 of a directory are kept) | Sessions. Every conversation is saved automatically after each turn (JSON in `$XDG_STATE_HOME/chiron/sessions/`, directory `0700`, files `0600`, written atomically; opt out with `sessions: false` or `--no-save`); `--resume` resumes the latest session of this directory and `--resume ID` a named one (v0.6.1 had `--continue` for the first; it was folded into `--resume` after v0.7.0), `/sessions` opens a list of this directory's sessions that resumes the chosen one in place or deletes it after a confirmation (not the one in use); the transcript (messages and tool cards) is rebuilt from the saved items; reasoning items are dropped when the model or endpoint differs from the one that wrote them. | A resumed session continues and answers about what came before; a file is private and a failed write never loses the previous file; opting out writes nothing; a resumed history is valid (every call has its output). Tagged v0.6.1. |
 | 9c (done, v0.6.2) | Input niceties. Prompt history: **Up and Down recall earlier prompts** while the input is empty (or holds an unedited recalled prompt), persisted in a private file (about 1,000 entries), with Ctrl-R search; this replaces Up/Down line scrolling, which goes back to PgUp/PgDn and the mouse wheel (a queued prompt is still taken back first by Up); `$EDITOR` for a long prompt (`tea.ExecProcess`); Ctrl-Z suspend (`tea.Suspend`). | Up and Down walk through the history and back to the draft; a recalled prompt can be edited; history survives a restart and holds no duplicates in a row; Ctrl-R finds an old prompt; the editor's text comes back as the prompt; the live end-to-end check is updated for the changed keys. Tagged v0.6.2. |
@@ -842,8 +885,8 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
   `robots.txt`; no patch tool; no deny list; everything on by default with the boolean `builtin_tools` and `--no-builtin` to switch
   all off; `web_fetch` built in, refusing loopback and private addresses unless `allow_private_fetch`, with a URL the user
   typed needing no question (tried in Phase 8); `web_search` a keyless DuckDuckGo built-in on by default; no `list_dir` or `search_files` (the
-  model uses `shell`); the first phase is 5. Still to measure: the size
-  of the definitions of all the tools, with `/context`.
+  model uses `shell`); the first phase is 5. The size of the definitions of all the tools was measured in Phase 8
+  (section 5.12).
 
 ## 9. Lessons from other agents (studied 2026-11-17)
 

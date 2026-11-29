@@ -59,6 +59,13 @@ type Validator interface {
 	Validate(arguments string) error
 }
 
+// RequestedByUser is implemented by a tool for which a call can be exactly what the user asked for in their own words,
+// such as fetching an address they wrote. Such a call runs without asking. messages are the user's, never the model's
+// or a tool's.
+type RequestedByUser interface {
+	RequestedByUser(arguments string, messages []string) bool
+}
+
 // Forgetter is implemented by a tool that remembers what the model has seen. The agent calls it when the
 // conversation is replaced.
 type Forgetter interface {

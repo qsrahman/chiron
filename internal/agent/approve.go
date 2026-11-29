@@ -23,7 +23,7 @@ type grant struct{ tool, key string }
 func (a *Agent) approve(ctx context.Context, tool tools.Tool, call responses.ResponseFunctionToolCall, events chan<- Event) (Decision, error) {
 	p := promptFor(tool, call)
 	g := grant{call.Name, p.GrantKey}
-	if a.settings.AutoApprove || isTrusted(tool) || a.grants[g] {
+	if a.settings.AutoApprove || isTrusted(tool) || a.grants[g] || a.requestedByUser(tool, call.Arguments) {
 		return Allow, nil
 	}
 
@@ -38,6 +38,25 @@ func (a *Agent) approve(ctx context.Context, tool tools.Tool, call responses.Res
 	case <-ctx.Done():
 		return Deny, ctx.Err()
 	}
+}
+
+// requestedByUser reports that the user's own words ask for this call. Their words are the prompt of this turn and
+// the user messages of the history; a summary, which may repeat what a page said, is not among them.
+func (a *Agent) requestedByUser(tool tools.Tool, arguments string) bool {
+	t, ok := tool.(tools.RequestedByUser)
+	if !ok {
+		return false
+	}
+	messages := []string{a.history.lastPrompt}
+	for _, it := range a.history.items {
+		if it.kind != kindUser {
+			continue
+		}
+		if f, ok := parse(it); ok {
+			messages = append(messages, messageText(f.Content))
+		}
+	}
+	return t.RequestedByUser(arguments, messages)
 }
 
 func isTrusted(tool tools.Tool) bool {

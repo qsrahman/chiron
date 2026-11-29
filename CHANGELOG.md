@@ -12,6 +12,10 @@ All notable changes to the codebase are documented in this file. Format follows 
 - A built-in `shell` tool (macOS and Linux): every command asks, runs without input or a terminal, and is stopped with
   its child processes on a timeout, Ctrl-C or quitting. `OPENAI_API_KEY` is not in its environment. Long output keeps
   its start and end and is saved whole to a file in the temporary directory.
+- Built-in `web_fetch` and `web_search` tools. Both ask first, except a fetch of an address you wrote yourself.
+  `web_fetch` reaches public addresses on ports 80 and 443 only, uses no proxy and returns pages as markdown in parts.
+  `web_search` reads DuckDuckGo's HTML results without a key, best effort.
+- `allow_private_fetch` in the config file lets `web_fetch` reach loopback and private addresses.
 - `builtin_tools` in the config file (default `true`) and `--no-builtin` leave the built-in tools out.
 - The system prompt says to show a file, a command's output or a page in full when asked, where scratch scripts go, and
   to ask which place is meant when the text to change is in several.

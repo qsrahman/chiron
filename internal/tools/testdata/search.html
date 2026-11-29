@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- A page written for the tests, with the structure of a DuckDuckGo HTML results page. -->
+<html>
+<head><title>widgets at DuckDuckGo</title></head>
+<body>
+<div id="links" class="results">
+  <div class="result results_links results_links_deep result--ad">
+    <h2 class="result__title"><a class="result__a" href="https://ads.example/buy">Buy widgets now</a></h2>
+    <a class="result__snippet" href="https://ads.example/buy">An advertisement.</a>
+  </div>
+  <div class="result results_links results_links_deep web-result">
+    <h2 class="result__title">
+      <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwidgets.example%2Fguide%3Fa%3D1%26b%3D2&amp;rut=abc">The
+        <b>widget</b> guide</a>
+    </h2>
+    <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwidgets.example%2Fguide">All about <b>widgets</b> &amp; how
+      to fit them.</a>
+  </div>
+  <div class="result results_links web-result">
+    <h2 class="result__title"><a class="result__a" href="https://duckduckgo.com/y.js?ad_domain=shop.example">Sponsored shop</a></h2>
+  </div>
+  <div class="result results_links web-result">
+    <h2 class="result__title"><a class="result__a" href="http://[broken">A broken link</a></h2>
+    <a class="result__snippet">Lost.</a>
+  </div>
+  <div class="result results_links web-result">
+    <h2 class="result__title"><a class="result__a" href="javascript:alert(1)">A script</a></h2>
+  </div>
+  <div class="result results_links web-result">
+    <h2 class="result__title"><a href="https://plain.example/page">A plain link, no class</a></h2>
+  </div>
+  <div class="result results_links web-result">
+    <h2 class="result__title"><a class="result__a" href="https://third.example/">Third</a></h2>
+  </div>
+</div>
+</body>
+</html>

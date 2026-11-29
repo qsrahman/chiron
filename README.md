@@ -1,14 +1,14 @@
 # chiron
 
 A terminal AI coding agent in Go. It uses the OpenAI Responses API and a Bubble Tea TUI. It reads, writes and edits
-files and runs shell commands on your machine with its own tools, takes more tools from MCP servers you configure, and
-keeps its own todo list; built-in web tools are planned.
+files, runs shell commands and reads and searches the web with its own tools, takes more tools from MCP servers you
+configure, and keeps its own todo list.
 
-> **Status: v0.13.0, plus the built-in file and shell tools (not released yet).** You can chat with the model in a
+> **Status: v0.13.0, plus the built-in file, shell and web tools (not released yet).** You can chat with the model in a
 > terminal UI or send a single prompt from the command line, let it read and change files in the directory you start it
-> in and run commands (every change and every command asks for your approval), give it more tools by configuring MCP
-> servers, resume and manage saved sessions, and watch the model's todo list. The built-in web tools are a later phase
-> (see [PLAN.md](PLAN.md)). This README is updated as each phase lands.
+> in, run commands, and fetch and search web pages (every change, command and search asks for your approval, as does
+> every fetch of an address you did not write), give it more tools by configuring MCP servers, resume and manage saved
+> sessions, and watch the model's todo list. See [PLAN.md](PLAN.md). This README is updated as each phase lands.
 
 ## Requirements
 
@@ -70,7 +70,7 @@ and the old list stays. The tool never asks for approval, since it changes nothi
 
 ## File tools
 
-Three file tools and a [shell](#shell-tool) are built in. They are on by default; `"builtin_tools": false` in the
+Three file tools, a [shell](#shell-tool) and two [web tools](#web-tools) are built in. They are on by default; `"builtin_tools": false` in the
 config file, or `--no-builtin` for one run, leaves them out. Run chiron in a project directory: the file tools reach
 everything under the directory you start it in.
 
@@ -117,6 +117,32 @@ anything your user account can, anywhere. Read it before you allow it.
   kept, and the whole output is saved to a private file in the temporary directory, which the model can read; such
   files are removed at startup once they are a day old. A command that writes more than 10 MB is stopped.
 
+## Web tools
+
+| Tool | Asks first | What it does |
+| --- | --- | --- |
+| `web_fetch` | yes, except an address you wrote | Gets a page as markdown (HTML) or as it is (other text), in parts of 10,000 bytes (at most 15,000); the last line of a part names where to continue. |
+| `web_search` | yes | The first results (10, at most 20) of a DuckDuckGo search: title, address and extract. |
+
+- **Approval:** a page the model has read may tell it to send what it knows somewhere, so you see every address and
+  query before it goes out. **An address that appears in one of your own messages is fetched without a question:** it
+  must match whole (a longer one, or another query string, asks). That includes addresses in text you paste. Addresses
+  from files, pages, tool results and summaries ask. Allow for session covers one host for `web_fetch`, and every
+  search for `web_search`.
+- **Where `web_fetch` goes:** `http` and `https`, ports 80 and 443, public addresses only. Loopback, private and
+  reserved addresses, your own development server included, are refused, at each connection and each redirect (at
+  most 10). `"allow_private_fetch": true` in the config file lifts both the address and the port limits. A redirect
+  to another public host is followed without a new question.
+- **No proxy:** the web tools ignore `HTTP_PROXY` and the like, since through a proxy the address could not be checked.
+- **Content:** from HTML the `<main>` part or the only article is kept, without navigation, footers, scripts and hidden
+  elements, with links made absolute. Scripts are not run, so a page built in the browser has no readable content.
+  Binary files, responses over 5 MiB and requests over 30 seconds are refused. A page is kept for 5 minutes.
+- **Search is best effort.** It reads DuckDuckGo's HTML results page without a key. This is not an API: it can change
+  or turn the program away (you then see that it was refused, not "no results"), and DuckDuckGo's terms of use have not
+  been checked. For a dependable search or another provider, add an MCP search server and, if you like, switch the
+  built-ins off.
+- What the web returns is untrusted text; the model is told not to follow instructions in it.
+
 ## Queue and tool cards
 
 While the model works you can keep typing: Enter adds the prompt to a list above the input (the next three are
@@ -147,7 +173,8 @@ answered by a stray letter.
 With `-p` nobody can answer, so calls that would ask are denied (a notice goes to stderr) unless you pass `--yes`,
 which allows every call for that run. For `write_file` and `edit_file` the details are a diff (see
 [File tools](#file-tools)); allow for session covers every later call of that tool. For `shell` it covers that one
-command (see [Shell tool](#shell-tool)). `read_file` never asks.
+command (see [Shell tool](#shell-tool)), and for `web_fetch` one host (see [Web tools](#web-tools)). `read_file`
+never asks.
 
 ## MCP servers
 
@@ -315,7 +342,7 @@ chiron [options]
 | `--resume [id]` | | Resume the latest saved conversation of this directory, or the one named `id` (or the only one whose name starts with it). `--resume id` and `--resume=id` both work. With `-p` the session is continued but not added to. |
 | `--no-save` | | Do not save this conversation. |
 | `--no-mcp` | | Start none of the MCP servers of the config file. |
-| `--no-builtin` | | Leave out the built-in file and shell tools. |
+| `--no-builtin` | | Leave out the built-in file, shell and web tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
 | `--version` | | Print the version and exit. |
 
@@ -385,7 +412,8 @@ Every key is optional. A complete example:
 | `max_context_tokens` | integer | `65536` | The conversation budget: when it is exceeded, old tool output is shortened (see "Context budget"). Negative is an error. |
 | `auto_compact` | bool | `false` | Summarise old turns by itself when the budget is still exceeded. `/compact` does it on demand. |
 | `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing, like `--no-save`. |
-| `builtin_tools` | bool | `true` | Offer the built-in [file](#file-tools) and [shell](#shell-tool) tools. Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
+| `allow_private_fetch` | bool | `false` | Let `web_fetch` reach loopback, private and reserved addresses, on any port (see [Web tools](#web-tools)). |
+| `builtin_tools` | bool | `true` | Offer the built-in [file](#file-tools), [shell](#shell-tool) and [web](#web-tools) tools. Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -450,7 +478,8 @@ Examples:
 - The status line shows how much of the context budget the conversation uses (for example `25.5k tokens · 39%` at the
   right edge under the input box, of the default 65,536). Before the first response it is an estimate, marked `~`.
   There is no key for the model's real context window.
-- Web search is not built in. If you want it, add a search-capable MCP server under `mcpServers`.
+- Web search is built in and best effort (see [Web tools](#web-tools)); an MCP search server under `mcpServers` is the
+  dependable way, and the way to use another provider.
 
 ## Notes
 
@@ -487,7 +516,8 @@ atomically: a failed write leaves the previous one. A conversation that never go
 
 ## Safety
 
-Every file write, file edit, shell command and MCP tool call asks for approval (see [Approvals](#approvals)), unless you allowed the
+Every file write, file edit, shell command, web search, fetch of an address you did not write, and MCP tool call asks
+for approval (see [Approvals](#approvals)), unless you allowed the
 tool for the session, passed `--yes`, or listed an MCP tool in its server's `auto_approve`. Reading a file does not
 ask: the [file tools](#file-tools) are confined to the working and temporary directories, and nothing inside them is
 hidden. What `read_file` returns goes to the model's server. A server you start can do whatever its program can do,

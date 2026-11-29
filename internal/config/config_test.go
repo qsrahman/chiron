@@ -159,6 +159,8 @@ func TestResolvePrecedence(t *testing.T) {
 			Config{BuiltinTools: true, Sessions: true, Model: "flag-model", BaseURL: "flag-url", APIKey: "file-key", ReasoningEffort: "high", Streaming: true}},
 		{"sessions can be turned off in the file", File{Sessions: new(false)}, "", Flags{},
 			Config{BuiltinTools: true, Model: DefaultModel, Streaming: true}},
+		{"private addresses can be allowed in the file", File{AllowPrivateFetch: true}, "", Flags{},
+			Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, Streaming: true, AllowPrivateFetch: true}},
 		{"the built-in tools can be turned off in the file", File{BuiltinTools: new(false)}, "", Flags{},
 			Config{Sessions: true, Model: DefaultModel, Streaming: true}},
 		{"default leaves the effort out", file, "", Flags{ReasoningEffort: "default"},

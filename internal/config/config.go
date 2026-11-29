@@ -54,6 +54,9 @@ type File struct {
 	// BuiltinTools defaults to true; false leaves the built-in tools out.
 	BuiltinTools *bool `json:"builtin_tools"`
 
+	// AllowPrivateFetch lets web_fetch reach loopback and private addresses, which it refuses by default.
+	AllowPrivateFetch bool `json:"allow_private_fetch"`
+
 	// MCPServers are the MCP servers to start, by name.
 	MCPServers map[string]MCPServer `json:"mcpServers"`
 }
@@ -163,6 +166,8 @@ type Config struct {
 	AutoCompact      bool
 	Sessions         bool
 	BuiltinTools     bool
+
+	AllowPrivateFetch bool
 
 	MCPServers map[string]MCPServer
 }
@@ -276,6 +281,8 @@ func Resolve(file File, path string, apiKeyEnv string, flags Flags) (Config, err
 		AutoCompact:      file.AutoCompact,
 		Sessions:         file.Sessions == nil || *file.Sessions,
 		BuiltinTools:     file.BuiltinTools == nil || *file.BuiltinTools,
+
+		AllowPrivateFetch: file.AllowPrivateFetch,
 	}, nil
 }
 
