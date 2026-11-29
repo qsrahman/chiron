@@ -86,6 +86,7 @@ func (m *Model) modalInnerWidth() int {
 // answer sends the decision to the agent and closes the modal. The reply has room, so this never blocks.
 func (m *Model) answer(d agent.Decision) {
 	m.approval.req.Reply <- d
+	m.startCard(m.approval.req.CallID) // the tool starts now: the wait for this answer is not its time
 	m.approval = approval{}
 	m.attention = ""
 }

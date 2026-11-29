@@ -644,6 +644,16 @@ func (m *Model) finishTool(e agent.ToolFinished) {
 	}
 }
 
+// startCard restarts the clock of the running card of a call.
+func (m *Model) startCard(callID string) {
+	for i := len(m.entries) - 1; i >= 0; i-- {
+		if card := &m.entries[i]; card.role == roleTool && card.callID == callID {
+			card.started = m.now()
+			return
+		}
+	}
+}
+
 // finishTurn runs once the agent has closed its channel, so the next prompt may start.
 func (m *Model) finishTurn() {
 	m.approval = approval{} // a cancelled turn leaves its prompt open

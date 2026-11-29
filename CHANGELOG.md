@@ -15,6 +15,7 @@ All notable changes to the codebase are documented in this file. Format follows 
 ### Fixed
 
 - A call that ran out of time said only `context deadline exceeded`; it now says what limit ended it.
+- The time on a tool card included the time its approval question waited for an answer.
 - A tool result over 20 KiB lost its end, where a build or a test run reports its errors; it now keeps its start and its
   end. The result of a call that failed was not cut at all, and went to the model whole in every request.
 

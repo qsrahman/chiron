@@ -272,3 +272,19 @@ func TestGoldenApproval(t *testing.T) {
 	m, _, _ = asking(t, "echo ok\rrm -rf ~\x1b[2J")
 	checkGolden(t, "approval_escapes_100x30", screen(m))
 }
+
+// A card times the tool, not the user: the wait for an answer is no part of it.
+func TestTheTimeSpentAnsweringIsNotCountedForTheTool(t *testing.T) {
+	m, reply, _ := askingNow(t, "contents")
+	now := m.now()
+	m.now = func() time.Time { return now.Add(time.Minute) } // the user took a minute
+
+	m, _ = update(m, letter('y'))
+	<-reply
+	m.now = func() time.Time { return now.Add(time.Minute + 3*time.Second) }
+	m, _ = update(m, eventMsg{agent.ToolFinished{CallID: "c1", Name: "write", Output: "ok", Outcome: agent.CallOK}})
+
+	if got := lastEntry(m).elapsed; got != 3*time.Second {
+		t.Errorf("elapsed = %v, want the 3s the tool ran", got)
+	}
+}
