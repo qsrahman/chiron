@@ -330,6 +330,26 @@ func TestUnknownToolWithNoToolsSaysSo(t *testing.T) {
 	}
 }
 
+// A tool that fails can have as much to say as one that works, such as a build's log.
+func TestALongToolErrorIsCutToo(t *testing.T) {
+	big := tools.MustNew("big", "fails at length", true, func(context.Context, nameArgs) (string, error) {
+		return "", errors.New(strings.Repeat("x", 3*maxOutputBytes) + "the last line")
+	})
+	srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "big", nameArgs{"x"}))...)
+
+	events := drain(t, newAgentWithTools(t, srv, big).Send(context.Background(), "go"))
+
+	out, _ := outputsOf(t, srv.request(t, 1))[0]["output"].(string)
+	if len(out) > maxOutputBytes+200 || !strings.HasPrefix(out, "error: ") || !strings.HasSuffix(out, "the last line") {
+		t.Errorf("output is %d bytes: %.40q ... %q", len(out), out, out[max(0, len(out)-40):])
+	}
+	for _, e := range events {
+		if f, ok := e.(ToolFinished); ok && f.Outcome != CallFailed {
+			t.Errorf("outcome = %v, want a failure", f.Outcome)
+		}
+	}
+}
+
 func TestLongToolOutputIsCut(t *testing.T) {
 	big := tools.MustNew("big", "returns a lot", true, func(context.Context, nameArgs) (string, error) {
 		return strings.Repeat("é", maxOutputBytes), nil // two bytes each: the cut must not split one
@@ -339,10 +359,10 @@ func TestLongToolOutputIsCut(t *testing.T) {
 	drain(t, newAgentWithTools(t, srv, big).Send(context.Background(), "go"))
 
 	out, _ := outputsOf(t, srv.request(t, 1))[0]["output"].(string)
-	if !strings.Contains(out, "[output truncated: ") || !strings.HasSuffix(out, " more characters]") {
+	if !strings.Contains(out, "[output cut: ") {
 		t.Errorf("output does not say it was cut: ...%q", out[max(0, len(out)-60):])
 	}
-	if len(out) > maxOutputBytes+100 {
+	if len(out) > maxOutputBytes+200 {
 		t.Errorf("output is %d bytes, want about %d", len(out), maxOutputBytes)
 	}
 	if strings.Contains(out, "�") {

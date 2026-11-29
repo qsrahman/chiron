@@ -686,17 +686,19 @@ def toolbox_large_output():
     t = toolbox_term()
     try:
         plan = os.path.join(ROOT, "PLAN.md")
-        t.type(f"Use toolbox__read_file to read {plan} and tell me its first heading.")
+        t.type(f"Use toolbox__read_file to read all of {plan}, passing only the path, and tell me its first heading.")
         t.wait_for("read_file", 60)
         t.idle(180)
         invariants(t, "after a large read")
         t.contains("toolbox → read_file")
         t.send(TAB, 0.3)
         t.send(ENTER, 0.6)
-        for _ in range(60):  # to the end of the opened card
-            t.send(PGDN, 0.05)
-        t.pump(0.5)
-        t.contains("[output truncated", "a result over the cap is not cut with a note")
+        # The note is in the middle of the card, between the start and the end that are kept.
+        for _ in range(60):
+            if t.find("[output cut"):
+                break
+            t.send(PGDN, 0.2)
+        t.contains("[output cut", "a result over the cap is not cut with a note")
         t.send(ENTER, 0.4)
     finally:
         t.close()

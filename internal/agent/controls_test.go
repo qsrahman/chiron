@@ -151,22 +151,29 @@ func TestContextEstimateAddsTheParts(t *testing.T) {
 	}
 }
 
-func TestCapOutputCutsOnACharacterBoundary(t *testing.T) {
+func TestCapOutputKeepsTheStartAndTheEnd(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
 	}{
-		{"multi-byte text", strings.Repeat("€", maxOutputBytes)},
-		{"invalid bytes early on", "ok\xff" + strings.Repeat("a", maxOutputBytes+10)},
+		{"multi-byte text", "start" + strings.Repeat("€", maxOutputBytes) + "end"},
+		{"invalid bytes early on", "start\xff" + strings.Repeat("a", maxOutputBytes+10) + "end"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := capOutput(tt.text)
-			head, _, _ := strings.Cut(got, "\n[output truncated")
-			if len(head) < maxOutputBytes-3 || len(head) > maxOutputBytes {
-				t.Errorf("kept %d bytes, want about %d", len(head), maxOutputBytes)
+			head, rest, ok := strings.Cut(got, "\n[output cut: ")
+			_, tail, ok2 := strings.Cut(rest, "]\n")
+			if !ok || !ok2 {
+				t.Fatalf("no note that says it was cut: %q", got[:60])
 			}
-			if tt.name == "multi-byte text" && !utf8.ValidString(head) {
+			if !strings.HasPrefix(head, "start") || !strings.HasSuffix(tail, "end") {
+				t.Error("the start and the end must both be kept")
+			}
+			if kept := len(head) + len(tail); kept < maxOutputBytes-2*utf8.UTFMax || kept > maxOutputBytes {
+				t.Errorf("kept %d bytes, want about %d", kept, maxOutputBytes)
+			}
+			if tt.name == "multi-byte text" && !utf8.ValidString(got) {
 				t.Error("the cut split a character")
 			}
 		})

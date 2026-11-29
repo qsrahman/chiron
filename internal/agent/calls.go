@@ -58,7 +58,7 @@ type callResult struct {
 	outcome Outcome
 }
 
-func failure(text string) callResult { return callResult{text, CallFailed} }
+func failure(text string) callResult { return callResult{capOutput(text), CallFailed} }
 
 // outcomeOf recovers how a call ended from the text the model read, for calls shown again after a resume.
 func outcomeOf(output string) Outcome {
@@ -153,15 +153,20 @@ func unknownToolText(name string, available []string) string {
 	return fmt.Sprintf("error: unknown tool %q. Available tools: %s.", name, known)
 }
 
-// capOutput cuts a long tool result and says how much was left out.
+// capOutput cuts the middle out of a long tool result and says how much that was. Both ends are kept: the start says
+// what ran, and the end how it went (a build prints its errors last) or where to continue.
 func capOutput(text string) string {
 	if len(text) <= maxOutputBytes {
 		return text
 	}
-	cut := maxOutputBytes
-	// The cut may fall inside a multi-byte character. In text that is not UTF-8 there may be no start of one nearby.
-	for cut > maxOutputBytes-utf8.UTFMax && !utf8.RuneStart(text[cut]) {
-		cut--
+	head, tail := maxOutputBytes/2, len(text)-maxOutputBytes/2
+	// A cut may fall inside a multi-byte character. In text that is not UTF-8 there may be no start of one nearby.
+	for head > maxOutputBytes/2-utf8.UTFMax && !utf8.RuneStart(text[head]) {
+		head--
 	}
-	return fmt.Sprintf("%s\n[output truncated: %d more characters]", text[:cut], utf8.RuneCountInString(text[cut:]))
+	for tail < len(text)-maxOutputBytes/2+utf8.UTFMax && !utf8.RuneStart(text[tail]) {
+		tail++
+	}
+	return fmt.Sprintf("%s\n[output cut: %d characters left out of the middle; ask for less, such as a smaller range, to see them]\n%s",
+		text[:head], utf8.RuneCountInString(text[head:tail]), text[tail:])
 }

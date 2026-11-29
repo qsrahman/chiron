@@ -148,7 +148,7 @@ and prints failures to stderr. `--no-mcp` starts none.
   written by the server and are information, not orders (cut to 4,000 characters). Without it they are not used.
 - **Results:** text parts are joined, structured content is used when there is no text, images and audio become a
   short placeholder such as `[image: image/png, 12 KB]`, and an error result is a failed tool call. Like every tool
-  result it is cut at 20 KiB.
+  result, a long one keeps its start and its end, 20 KiB in all.
 
 ## What the model is told
 
@@ -178,7 +178,8 @@ because tool language in such a prompt makes some models type tool calls as text
   repeats the same tool call with the same result 3 times in 10 steps is told so in its instructions (you see a notice)
   and can change course, and one that goes on until 6 is stopped; a model that keeps trying different things is not, so
   watch a long unattended `-p` run; a stream that goes silent for 2 minutes is abandoned; at most 8
-  read-only tool calls run at once; a tool result is cut at 20 KiB with a note.
+  read-only tool calls run at once; a tool result over 20 KiB, an error too,
+  keeps its start and its end with a note between.
 - **Context budget:** `max_context_tokens` (default 65,536) is the size a whole request may have (instructions, tool
   definitions and history, not the reply). It is an estimate (about 4 bytes a token), corrected with the count the
   server sends back. Keep it well below the model's real window. When a round of tool calls would push the next

@@ -374,9 +374,9 @@ is the plain chat, with the prompt that has no tool language.
 
 ### 5.1 What chiron's loop asks of every tool
 
-1. **A tool result over 20 KiB is cut from the end** (`maxOutputBytes`), so a footer such as "continue with offset=N" would
-   be lost. Each tool caps itself lower, at about 16,000 characters, and keeps its own footer; a test proves that every
-   footer survives the global cut.
+1. **A tool result over 20 KiB loses its middle** (`maxOutputBytes`; the start and the end are kept, errors included;
+   until v0.12.0 the end was cut and errors were not cut at all). Each tool caps itself lower, at about 16,000
+   characters, so that nothing of its own result is lost; a test proves that every footer survives the global cut.
 2. **`ReadOnly()` decides whether a tool asks,** and read-only calls of one response run at the same time. Such a tool
    honours its context and is safe to call from several goroutines.
 3. **A tool that needs a setting** is built in `main` with it and offered only when it is set, next to

@@ -56,7 +56,7 @@ func FuzzCapOutput(f *testing.F) {
 
 		got := capOutput(text)
 
-		if len(got) > maxOutputBytes+64 {
+		if len(got) > maxOutputBytes+128 {
 			t.Errorf("%d bytes after the cut", len(got))
 		}
 		if utf8.ValidString(text) && !utf8.ValidString(got) {
