@@ -172,8 +172,9 @@ Informed by a read of muagent's `mcp_client.py` and `mcp_hub.py` (Python; see se
   asks for approval unless the tool is listed in that server's `auto_approve`. Because nothing is declared
   read-only, MCP calls run one at a time.
 - **Prompt:** the adapter describes its own calls (`tools.Describer`): the summary is `server → tool`, the details are
-  the pretty-printed arguments, and a muted line under them says where the server runs (its command, or the host of
-  its URL), so the user sees which program receives the call. The server's own description is not shown there. For
+  the pretty-printed arguments (those that fit on a line of 200 characters first, then the long ones, so a file's
+  path is in sight before its content; until v0.12.0 strictly the model's order), and a muted line under them says
+  where the server runs (its command, or the host of its URL), so the user sees which program receives the call. The server's own description is not shown there. For
   this `tools.Prompt` gets a `Source` field that the dialog shows. **Allow for session covers that tool with any
   arguments** (an empty grant key), listed by `/tools`; there is no per-server grant.
 - **Descriptions** and schemas go to the model as the server gives them (only results are treated as untrusted data).

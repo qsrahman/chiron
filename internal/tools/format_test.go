@@ -1,13 +1,16 @@
 package tools
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFormatArguments(t *testing.T) {
 	tests := []struct {
 		name, in, want string
 	}{
 		{"an escape is decoded", `{"command":"pwd && ls -la"}`, "command: pwd && ls -la"},
-		{"the order of the model is kept", `{"b":1,"a":"x","c":true,"d":null}`, "b: 1\na: x\nc: true\nd: null"},
+		{"brief arguments keep the order of the model", `{"b":1,"a":"x","c":true,"d":null}`, "b: 1\na: x\nc: true\nd: null"},
 		{"a value of several lines goes under its name", `{"text":"one\ntwo\n\nfour"}`, "text:\n  one\n  two\n  \n  four"},
 		{"a short structure stays on one line", `{"opts":{"depth": 2, "all":true}}`, `opts: {"depth":2,"all":true}`},
 		{"a short list", `{"files":["a.go", "b.go"]}`, `files: ["a.go","b.go"]`},
@@ -21,6 +24,11 @@ func TestFormatArguments(t *testing.T) {
 		{"not an object", `["a"]`, `["a"]`},
 		{"not JSON", `just words`, `just words`},
 		{"cut off", `{"a":`, `{"a":`},
+		// A dialog shows the top first: where a file is written must not sit below what is written to it.
+		{"a brief argument goes before a long one", `{"content":"one\ntwo","path":"a.txt"}`, "path: a.txt\ncontent:\n  one\n  two"},
+		{"each group keeps the order of the model", `{"b":"1\n2","path":"p","a":"3\n4","force":true}`, "path: p\nforce: true\nb:\n  1\n  2\na:\n  3\n  4"},
+		{"a very long line is not brief", `{"data":"` + strings.Repeat("x", briefLimit) + `","path":"p"}`, "path: p\ndata: " + strings.Repeat("x", briefLimit)},
+		{"a line at the limit is brief", `{"k":"` + strings.Repeat("é", briefLimit-3) + `","path":"p"}`, "k: " + strings.Repeat("é", briefLimit-3) + "\npath: p"},
 		{"data after the object", `{"a":1} {"b":2}`, `{"a":1} {"b":2}`},
 	}
 	for _, tt := range tests {

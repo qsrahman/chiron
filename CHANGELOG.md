@@ -11,6 +11,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 ### Changed
 
 - A call to an MCP tool may take 5 minutes (before: 2, which cut off builds).
+- The approval dialog shows the arguments that fit on a line first. In the order the model gave them, the path of a file
+  could sit below its content, out of sight while the dialog asked about the write.
 
 ### Fixed
 
