@@ -4,6 +4,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-30
+
 ### Added
 
 - Built-in file tools: `read_file` (never asks), `write_file` and `edit_file` (ask first, showing a coloured diff).
@@ -11,7 +13,8 @@ All notable changes to the codebase are documented in this file. Format follows 
   this session; a change that cannot succeed is refused without asking.
 - A built-in `shell` tool (macOS and Linux): every command asks, runs without input or a terminal, and is stopped with
   its child processes on a timeout, Ctrl-C or quitting. `OPENAI_API_KEY` is not in its environment. Long output keeps
-  its start and end and is saved whole to a file in the temporary directory.
+  its start and end and is saved whole to a file in the temporary directory. The card of a failed command shows the
+  line that most likely says why, such as the name of a failed Go test.
 - Built-in `web_fetch` and `web_search` tools. Both ask first, except a fetch of an address you wrote yourself.
   `web_fetch` reaches public addresses on ports 80 and 443 only, uses no proxy and returns pages as markdown in parts.
   `web_search` reads DuckDuckGo's HTML results without a key, best effort.
@@ -19,7 +22,6 @@ All notable changes to the codebase are documented in this file. Format follows 
 - `builtin_tools` in the config file (default `true`) and `--no-builtin` leave the built-in tools out.
 - The system prompt says to show a file, a command's output or a page in full when asked, where scratch scripts go, and
   to ask which place is meant when the text to change is in several.
-
 - When `edit_file` finds nothing, the model is shown where its text first differs from the file, quoted so that tabs and
   spaces can be told apart, or is told that it copied the line numbers of `read_file`.
 - `write_file` and `edit_file` refuse a read-only file, and a path through a symlink that leads nowhere is named as
@@ -30,14 +32,7 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 - An error in the chat was cut to one line, losing the server's reason and the hint at its end; it is now wrapped, up to
   10 lines.
-- The file line of a diff dialog was broken in the middle of a word.
 - A tool card showed a list of objects, such as the todo list, as a scrap of JSON; it now counts the items.
-- The closed card of a failed shell command said only how it ended, such as `exit 1`; it now shows the last line the
-  command complained with too, passing over lines with no word in them, such as the `+` of `git diff --check`,
-  and over the `FAIL` lines that end the output of `go test` and the compiler's `too many errors`. When `go test`
-  reports a failed test, it names that test.
-- `edit_file` with the same `old_text` and `new_text` now says what to send instead; a model repeated the call until
-  the turn was stopped.
 - A turn with a local model could end with `model stopped sending data` while the model was still working, since such a
   server may send nothing while it reads a long prompt or writes a tool call. A silent request is now given up after 10
   minutes instead of 2.
