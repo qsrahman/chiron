@@ -14,7 +14,6 @@ import (
 type Settings struct {
 	Model           string
 	ReasoningEffort string // "" sends none: models that do not reason reject the setting
-	Streaming       bool   // false sends one request and shows the whole reply at once
 	AutoApprove     bool   // allows every call without asking (--yes)
 	MaxOutputTokens int    // most tokens the model may generate for one reply; 0 sends no cap
 

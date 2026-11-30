@@ -37,9 +37,9 @@ config, background jobs, images, a hosted search tool.
 | Search and listing | No built-in tool: the model uses `shell` (`ls`, `rg`, `find`), and an MCP server can supply read-only ones | Two tools fewer to describe, evaluate and keep right (no `rg` dependency, no `.gitignore` rules). The cost: every shell command asks, so listing and searching ask each time (a session grant covers one exact command). |
 | Tool schemas | Generated from Go structs with `google/jsonschema-go` (`jsonschema.For[T]`) | Already a dependency of the MCP SDK; nothing hand-written. |
 | MCP | Official `github.com/modelcontextprotocol/go-sdk`; stdio servers (`CommandTransport`) and remote HTTP servers (Streamable HTTP client transport) | Official SDK; tools adapt to our `Tool` interface. Both transports are needed by the config. |
-| Config | One file: `$XDG_CONFIG_HOME/chiron/config.json`, else `~/.config/chiron/config.json`. No per-project config. | Requested. `os.UserConfigDir` would give `~/Library/Application Support` on macOS, so the path is built explicitly. Precedence: flags > file > defaults; the only environment variable is `OPENAI_API_KEY` (section 6). |
+| Config | One file: `$XDG_CONFIG_HOME/chiron/config.json`, else `~/.config/chiron/config.json`. No per-project config. | Requested. `os.UserConfigDir` would give `~/Library/Application Support` on macOS, so the path is built explicitly. Precedence: `--model` > file > defaults; the only environment variable is `OPENAI_API_KEY` (section 6). |
 | Model | `gpt-5.4-mini` is the intended default; configurable via `--model` or the config file (the `CHIRON_MODEL` variable is removed in Phase 3.7). | Requested. Model IDs change often, so it is never hard-coded in logic. Confirm the ID against the account when Phase 1 first hits the real API. |
-| API key / endpoint | `api_key` and `base_url` in the config, or the `OPENAI_API_KEY` env var (the `OPENAI_BASE_URL` variable is removed in Phase 3.7); `--base-url` flag. There is deliberately no `--api-key` flag (shell history, process lists). The resolved values are passed to the client with `option.WithAPIKey` / `option.WithBaseURL`; an API key is only required when `base_url` is unset. | Lets the agent target OpenAI-compatible servers (for example a local one at `http://localhost:11434/v1`). `base_url` is unset by default, which means the OpenAI API. |
+| API key / endpoint | `api_key` and `base_url` in the config, or the `OPENAI_API_KEY` env var (the `OPENAI_BASE_URL` variable is removed in Phase 3.7); no flag for the URL (removed after v0.14.0). There is deliberately no `--api-key` flag (shell history, process lists). The resolved values are passed to the client with `option.WithAPIKey` / `option.WithBaseURL`; an API key is only required when `base_url` is unset. | Lets the agent target OpenAI-compatible servers (for example a local one at `http://localhost:11434/v1`). `base_url` is unset by default, which means the OpenAI API. |
 | Secrets in config | Every string value goes through `os.ExpandEnv`, so `"${NAME}"` pulls from the environment. The loader warns when the file is readable by group or others. | Keep keys out of the file where possible; no custom expansion code. |
 | Commits | Conventional Commits, no co-author trailer | User preference. |
 | Versioning | Tag `v0.N.0` at the end of each phase | Keep a Changelog + SemVer. |
@@ -392,12 +392,12 @@ All of them are built: `todo`, the file tools (`read_file`, `write_file`, `edit_
 | `shell` | no | `command`, `cwd`, `timeout_s`; one fresh process per call (section 5.4). |
 | `todo` | no (trusted) | Whole-list replace, one `in_progress`; never asks, runs alone; panel in the TUI, saved with the session (section 4.9). Done after v0.9.0. |
 | `web_fetch` | no | Asks before each call (section 5.5). SSRF-safe client, pages of converted text, 5 MB cap, 30 s. |
-| `web_search` | no | Keyless: a form POST to DuckDuckGo's HTML endpoint, best effort; `query` and `max_results` (1 to 20, default 10). Asks before each call. On by default (`builtin_tools: false` switches every built-in off). Another provider through an MCP server (section 5.5). |
+| `web_search` | no | Keyless: a form POST to DuckDuckGo's HTML endpoint, best effort; `query` and `max_results` (1 to 20, default 10). Asks before each call. On by default (`--no-builtin` switches every built-in off). Another provider through an MCP server (section 5.5). |
 | MCP tools | no | Namespaced `server__tool`; every call asks for approval unless listed in the server's `auto_approve`. The server's own read-only hint is ignored. |
 
 Six built-in tools and `todo`; OpenAI suggests fewer than 20 at the start of a turn, and every definition
-is paid for in every request: measure them with `/context` once they exist. `builtin_tools` is a boolean, `true` by default;
-`false` (or `--no-builtin` for one run) leaves the built-in tools out. `todo` stays whenever any tool is offered, an MCP one included (`Agent.RegistryFor`, as today), so a chat with no tools at all is still the plain chat. There is no per-tool
+is paid for in every request: measure them with `/context` once they exist. They are on by default;
+`--no-builtin` leaves them out of a run. `todo` stays whenever any tool is offered, an MCP one included (`Agent.RegistryFor`, as today), so a chat with no tools at all is still the plain chat. There is no per-tool
 list: to leave one out, do not use it (it asks first, or is not read-only); with no built-in tool and no MCP server chiron
 is the plain chat, with the prompt that has no tool language.
 
@@ -537,7 +537,7 @@ is the plain chat, with the prompt that has no tool language.
   - **It asks before each call** (the query leaves the machine, and a page can tell the model what to search for), and its
     results are third-party text, labelled untrusted in the description.
   - **Risk, accepted:** the endpoint is not an API, so the tool can break or be blocked without notice, and DuckDuckGo's terms
-    were not checked. It is best effort and offered by default; `builtin_tools: false` switches it off with the other built-ins, and an MCP search server is
+    were not checked. It is best effort and offered by default; `--no-builtin` switches it off with the other built-ins, and an MCP search server is
     the reliable route.
 
 ### 5.6 Libraries
@@ -875,15 +875,17 @@ again and the turn finished (`TestRealAPICutOff`).
 - `max_output_tokens` (after v0.7.0): the most tokens the model may generate for one reply; unset sends no cap; the
   summary request keeps its own cap of 8,000.
 - Settings of Phase 9: `max_context_tokens` (the budget, default 65,536), `auto_compact` (default false, see section
-  4.7), `sessions` (default true: every conversation is saved after each turn in private files; `false`, or the flag
-  `--no-save`, saves nothing).
+  4.7), `sessions` (default true: every conversation is saved after each turn in private files; `false` saves nothing).
 - New settings in Phase 3.7, each with a flag: `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
   unset sends none, because non-reasoning models reject it; the flag also takes `default`), `max_turns` (model calls
   per prompt, default 25, replaces the fixed constant; removed after v0.10.0, see 4.2) and `streaming` (default true; false makes one non-streaming
   request, for servers with broken SSE).
 - `allow_private_fetch` (Phase 8): `true` lets `web_fetch` reach loopback and private addresses, on any port.
-- `builtin_tools` (Phase 5): a boolean, `true` by default; `false` leaves the built-in tools out (`todo` still comes with any other tool), and the flag
-  `--no-builtin` does the same for one run.
+- **Removed after v0.14.0**, because each had another home: the flags `--base-url`, `--reasoning-effort`, `--no-save`
+  and `--streaming`/`--no-streaming`, the keys `builtin_tools` and `streaming` (with the non-streaming request path;
+  replies are always streamed), and the ID of `--resume` (with the lookup of a session by the start of its name). The
+  settings above describe what remains. Of the flags, only `--model` overrides a key of the file. The removed keys are
+  refused with a message that says what to do.
 - Each `mcpServers` entry may list `"auto_approve": ["tool", ...]`, or give `true` for every tool of the server (those it
   adds later too): tools of that server that never prompt (names as
   the server reports them). Everything else asks: the server's own read-only hint is ignored (section 4.6).
@@ -948,7 +950,7 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
   output is poor.
 - **Tool decisions** (all settled on 2026-11-23, in a round of questions; each is a small change to section 5): the temp
   directory as a second root, which also holds the saved output of `shell`, removed when older than a day at startup; no
-  `robots.txt`; no patch tool; no deny list; everything on by default with the boolean `builtin_tools` and `--no-builtin` to switch
+  `robots.txt`; no patch tool; no deny list; everything on by default with the boolean `builtin_tools` (removed after v0.14.0) and `--no-builtin` to switch
   all off; `web_fetch` built in, refusing loopback and private addresses unless `allow_private_fetch`, with a URL the user
   typed needing no question (tried in Phase 8); `web_search` a keyless DuckDuckGo built-in on by default; no `list_dir` or `search_files` (the
   model uses `shell`); the first phase is 5. The size of the definitions of all the tools was measured in Phase 8
@@ -1038,7 +1040,7 @@ Ollama's desktop app. What section 5 took from them, and where it differs:
 - **No listing or search tool (decided later, against ergane).** Ergane built `list_directory` and `search_files` (its
   `read_file` folded the listing first and was split again). Chiron leaves both to `shell`, which keeps the tool count and
   the evaluation small, and accepts that each `ls` or `grep` asks.
-- **Few tools, a switch to turn them off.** pi ships four and codex almost none; OpenAI suggests under 20. `builtin_tools: false` / `--no-builtin` keep the plain chat reachable.
+- **Few tools, a switch to turn them off.** pi ships four and codex almost none; OpenAI suggests under 20. `--no-builtin` keeps the plain chat reachable.
 - **One line back from a write.** All three agents tell the model one line and show the diff to the user, in the approval
   prompt; the preview is the same plan as the edit.
 - **Edit matching is exact, then normalized**, keeping line endings and the byte order mark; one change per call with

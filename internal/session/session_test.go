@@ -75,24 +75,20 @@ func TestAFailedSaveKeepsThePreviousFileAndLeavesNoTemporaryFile(t *testing.T) {
 	}
 }
 
-func TestLoadByPrefix(t *testing.T) {
+func TestLoadTakesTheWholeName(t *testing.T) {
 	s := NewStore(t.TempDir())
-	for _, id := range []string{"20261118-1", "20261118-12", "20261118-2", "20261119-1"} {
+	for _, id := range []string{"20261118-1", "20261118-12"} {
 		if _, err := s.Save(file(id, "/w", time.Now())); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if f, err := s.Load("20261119"); err != nil || f.ID != "20261119-1" {
-		t.Errorf("unique prefix: %v %v", f.ID, err)
-	}
-	if _, err := s.Load("20261118"); err == nil || !strings.Contains(err.Error(), "matches 3") {
-		t.Errorf("ambiguous prefix: %v", err)
-	}
 	if f, err := s.Load("20261118-1"); err != nil || f.ID != "20261118-1" {
-		t.Errorf("an exact name wins over longer ones: %v %v", f.ID, err)
+		t.Errorf("by name: %v %v", f.ID, err)
 	}
-	if _, err := s.Load("nope"); err == nil || !strings.Contains(err.Error(), "no session") {
-		t.Errorf("unknown: %v", err)
+	for _, id := range []string{"20261118", "nope"} {
+		if _, err := s.Load(id); err == nil || !strings.Contains(err.Error(), "no session") {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
 }
 

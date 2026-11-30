@@ -72,9 +72,9 @@ and the old list stays. The tool never asks for approval, since it changes nothi
 
 ## File tools
 
-Three file tools, a [shell](#shell-tool) and two [web tools](#web-tools) are built in. They are on by default; `"builtin_tools": false` in the
-config file, or `--no-builtin` for one run, leaves them out. Run chiron in a project directory: the file tools reach
-everything under the directory you start it in.
+Three file tools, a [shell](#shell-tool) and two [web tools](#web-tools) are built in. They are on by default;
+`--no-builtin` leaves them out of a run. Run chiron in a project directory: the file tools reach everything under the
+directory you start it in.
 
 | Tool | Asks first | What it does |
 | --- | --- | --- |
@@ -350,11 +350,7 @@ chiron [options]
 | `-p "prompt"` | (chat UI) | Send one prompt, print the answer to stdout and exit. `Ctrl-C` cancels. Never saved. |
 | `--config path` | `~/.config/chiron/config.json` | Config file. A missing explicit file is an error; a missing default one is fine. |
 | `--model name` | file, else `gpt-5.4-mini` | Model to use. |
-| `--base-url url` | file, else `https://api.openai.com/v1/` | API base URL for OpenAI-compatible servers. |
-| `--reasoning-effort level` | file, else none sent | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; `default` sends none even if the file sets one. Models that do not reason reject the setting, so it is only sent when you set it. |
-| `--streaming`, `--no-streaming` | streaming | Stream the reply as it arrives, or send one request and show the whole reply at once (for servers whose streaming is broken). |
-| `--resume [id]` | | Resume the latest saved conversation of this directory, or the one named `id` (or the only one whose name starts with it). `--resume id` and `--resume=id` both work. With `-p` the session is continued but not added to. |
-| `--no-save` | | Do not save this conversation. |
+| `--resume` | | Resume the latest saved conversation of this directory. Another one is picked with `/sessions` in the chat. With `-p` the session is continued but not added to. |
 | `--no-mcp` | | Start none of the MCP servers of the config file. |
 | `--no-builtin` | | Leave out the built-in file, shell and web tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
@@ -368,13 +364,10 @@ Examples:
 ```bash
 chiron                                          # chat in the current directory
 chiron -p "Summarise the README in one line"    # one answer on stdout
-chiron --model gpt-5.4 --reasoning-effort high  # a stronger model for this run
-chiron --base-url http://localhost:11434/v1 --model qwen3 --no-streaming   # a local server
+chiron --model gpt-5.4                          # another model for this run
 chiron --resume                                 # latest conversation of this directory
-chiron --resume 2026-11-24                      # the one whose name starts with this
 chiron -p "Continue" --resume --yes             # continue it, non-interactively, allowing every tool call
-chiron --config ./work.json --no-mcp --no-save  # another config, no MCP servers, nothing saved
-chiron --reasoning-effort default               # ignore the file's reasoning_effort
+chiron --config ./work.json --no-mcp            # another config, no MCP servers
 ```
 
 ## Configuration
@@ -388,12 +381,10 @@ Every key is optional. A complete example:
   "base_url": "http://localhost:11434/v1",
   "api_key": "${OPENAI_API_KEY}",
   "reasoning_effort": "low",
-  "streaming": true,
   "max_output_tokens": 8192,
   "max_context_tokens": 65536,
   "auto_compact": false,
   "sessions": true,
-  "builtin_tools": true,
   "mcpServers": {
     "context7": {
       "url": "https://mcp.context7.com/mcp",
@@ -418,16 +409,14 @@ Every key is optional. A complete example:
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `model` | string | `gpt-5.4-mini` | Model name. Flag: `--model`. |
-| `base_url` | string | `https://api.openai.com/v1/` | API base URL; the server must implement the OpenAI Responses API. Flag: `--base-url`. |
+| `base_url` | string | `https://api.openai.com/v1/` | API base URL; the server must implement the OpenAI Responses API. |
 | `api_key` | string | none | API key. `OPENAI_API_KEY` in the environment beats it. Spaces and line ends around either are removed. Use `"${OPENAI_API_KEY}"` rather than a literal; a literal key in a file others can read draws a warning. Not needed for a local server that wants none. |
-| `reasoning_effort` | string | none sent | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Flag: `--reasoning-effort`. |
-| `streaming` | bool | `true` | Stream replies. Flags: `--streaming`, `--no-streaming`. |
+| `reasoning_effort` | string | none sent | `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Unset sends nothing, because models that do not reason reject the setting; `/effort` changes it in the chat. |
 | `max_output_tokens` | integer | `0` (no cap) | Most the model may generate for one reply, reasoning included; the server decides when unset. A reply that hits it is cut off and shown with the reason `max_output_tokens`. The summary request has its own cap (8,000). Negative is an error. |
 | `max_context_tokens` | integer | `65536` | The conversation budget: when it is exceeded, old tool output is shortened (see "Context budget"). Negative is an error. |
 | `auto_compact` | bool | `false` | Summarise old turns by itself when the budget is still exceeded. `/compact` does it on demand. |
-| `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing, like `--no-save`. |
+| `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing. |
 | `allow_private_fetch` | bool | `false` | Let `web_fetch` reach loopback, private and reserved addresses, on any port (see [Web tools](#web-tools)). |
-| `builtin_tools` | bool | `true` | Offer the built-in [file](#file-tools), [shell](#shell-tool) and [web](#web-tools) tools. Flag: `--no-builtin`. The `todo` tool comes with any tool, an MCP one included. |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -437,7 +426,7 @@ Examples of the smaller settings:
 ```
 
 ```json
-{ "base_url": "http://localhost:11434/v1", "model": "qwen3", "streaming": false, "max_context_tokens": 32768 }
+{ "base_url": "http://localhost:11434/v1", "model": "qwen3", "max_context_tokens": 32768 }
 ```
 
 ```json
@@ -475,7 +464,7 @@ Examples:
 
 ### Rules
 
-- **Precedence:** command-line flags, then the file, then the defaults. The environment has **one** variable,
+- **Precedence:** `--model` beats the file, and the file the defaults. The environment has **one** variable,
   `OPENAI_API_KEY`, which beats `api_key` in the file. There is deliberately no variable for the base URL or the model:
   one for the base URL would let a project's `.envrc` send your key and every prompt somewhere else, and the common
   names are exported by other programs. The base URL is always passed to the client explicitly, so the OpenAI library's
@@ -508,18 +497,18 @@ time (`20261118-153012-k3f9`). The directory is private (`0700`), so are the fil
 atomically: a failed write leaves the previous one. A conversation that never got an answer writes nothing, and
 `/reset` starts a new file and keeps the old one. The file holds the model's todo list too.
 
-- **Resume** with `--resume` (the latest of the current directory) or `--resume ID`. The messages and the tool calls
+- **Resume** the latest conversation of the current directory with `--resume`. The messages and the tool calls
   of the newest turn are shown again, the model sees the whole saved history, and the conversation goes on in the
   same file. Inside the chat, `/sessions` opens a list of the sessions of this directory (the newest 20): choose one
   with the arrow keys and Enter, and it replaces the conversation on screen, which is already saved. `d` deletes the
   selected session after a `y` to confirm; the session you are in cannot be deleted (`/reset` first). A directory is
-  known by its real path, so a symlink to it finds the same sessions. A bare `--resume` takes the session written last
+  known by its real path, so a symlink to it finds the same sessions. `--resume` takes the session written last
   and warns about damaged files it had to pass over, since one of them may have been the one you meant.
 - **Two programs, one session:** if another chiron has written the file since this one did, this one does not
   overwrite it: it says so and goes on in a new file.
 - **Reasoning items** are dropped when you resume with another model or server than the one that wrote them, and when
   you switch with `/model`; they only make sense to the model that produced them. Everything else is kept.
-- **Opt out** with `"sessions": false` in the config file or `--no-save` for one run. Resuming still works with
+- **Opt out** with `"sessions": false` in the config file. Resuming still works with
   saving off. The files hold your prompts, the answers and tool results, and the working directory.
 - **Only the newest 50 sessions of a directory are kept.** When a new conversation is first saved, the older ones of
   that directory beyond 50 are deleted.

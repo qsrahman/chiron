@@ -31,7 +31,7 @@ func FuzzLoad(f *testing.F) {
 
 		file, err := Load(path, io.Discard)
 		if err == nil {
-			_, err = Resolve(file, path, "", Flags{})
+			_, err = Resolve(file, path, "", "")
 		}
 		if err != nil && strings.Contains(err.Error(), "SECRET") {
 			t.Errorf("the error repeats the key: %v", err)

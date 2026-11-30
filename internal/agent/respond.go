@@ -129,12 +129,8 @@ func (a *Agent) input(items []item) []responses.ResponseInputItemUnionParam {
 // as an error, for the caller to shorten it.
 func (a *Agent) respond(ctx context.Context, items []item, events chan<- Event) (*responses.Response, error) {
 	p := a.request(items)
-	send := a.streamOnce
-	if !a.settings.Streaming {
-		send = a.respondOnce
-	}
 	for attempt := 1; ; attempt++ {
-		response, err := send(ctx, p, events)
+		response, err := a.streamOnce(ctx, p, events)
 		if err == nil {
 			if fault := retryableFault(response); fault != nil {
 				response, err = nil, fault
@@ -153,18 +149,6 @@ func (a *Agent) respond(ctx context.Context, items []item, events chan<- Event) 
 			}
 		}
 	}
-}
-
-// respondOnce is respond without streaming: one request, the whole text at once.
-func (a *Agent) respondOnce(ctx context.Context, p responses.ResponseNewParams, events chan<- Event) (*responses.Response, error) {
-	response, err := a.client.Responses.New(ctx, p)
-	if err != nil {
-		return nil, fmt.Errorf("sending request: %w", err)
-	}
-	if text := response.OutputText(); text != "" {
-		events <- TextDelta{Text: text}
-	}
-	return response, nil
 }
 
 // streamOnce streams one request. It returns a *streamCut if the stream stopped without a final response and

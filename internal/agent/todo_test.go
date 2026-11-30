@@ -71,7 +71,7 @@ func TestRegistryForLeavesTheCallersSliceAlone(t *testing.T) {
 
 func TestTheTodoToolRunsWithoutAskingAndIsListedAsFree(t *testing.T) {
 	srv := newFakeServer(t, callsThenAnswer(todoCall("c1", step("fix", "in_progress")))...)
-	a := agentWithTodo(t, srv, Settings{Model: "m", Streaming: true}) // approvals are on
+	a := agentWithTodo(t, srv, Settings{Model: "m"}) // approvals are on
 
 	events := drain(t, a.Send(context.Background(), "go"))
 

@@ -1,4 +1,4 @@
-// Package config loads chiron settings from the config file and the command line.
+// Package config loads chiron settings from the config file.
 //
 // The environment has exactly one variable, OPENAI_API_KEY. A variable for the base URL would let a project's
 // .envrc send the key and every prompt wherever it says, so none exists (and none for the model, which other
@@ -35,9 +35,6 @@ type File struct {
 	// ReasoningEffort is sent to reasoning models. Unset sends nothing, because models that do not reason
 	// reject the setting.
 	ReasoningEffort string `json:"reasoning_effort"`
-	// Streaming defaults to true; false sends one request and shows the whole reply at once, for servers
-	// whose streaming is broken.
-	Streaming *bool `json:"streaming"`
 	// MaxOutputTokens caps what the model may generate for one reply, its reasoning included; a reply that hits the cap
 	// is cut off and shown as incomplete. Unset sends no cap, so the model or server decides.
 	MaxOutputTokens int `json:"max_output_tokens"`
@@ -50,9 +47,6 @@ type File struct {
 	// Sessions defaults to true: every conversation is saved after each turn, so it can be resumed. false turns
 	// that off.
 	Sessions *bool `json:"sessions"`
-
-	// BuiltinTools defaults to true; false leaves the built-in tools out.
-	BuiltinTools *bool `json:"builtin_tools"`
 
 	// AllowPrivateFetch lets web_fetch reach loopback and private addresses, which it refuses by default.
 	AllowPrivateFetch bool `json:"allow_private_fetch"`
@@ -145,27 +139,17 @@ func validateServers(servers map[string]MCPServer, path string) error {
 	return nil
 }
 
-// Flags are the settings given on the command line. The zero value of each means "not given".
-type Flags struct {
-	Model           string
-	BaseURL         string
-	ReasoningEffort string // "default" leaves the setting out even if the file sets one
-	Streaming       *bool
-}
-
 // Config is the resolved configuration used to build the API client and the agent.
 type Config struct {
 	Model           string
 	BaseURL         string
 	APIKey          string
 	ReasoningEffort string // "" sends none
-	Streaming       bool
 
 	MaxOutputTokens  int // 0 sends no cap
 	MaxContextTokens int // 0 means the agent's default
 	AutoCompact      bool
 	Sessions         bool
-	BuiltinTools     bool
 
 	AllowPrivateFetch bool
 
@@ -199,6 +183,14 @@ func xdgPath(env, dir string) (string, error) {
 	return filepath.Join(home, dir, "chiron"), nil
 }
 
+// formerKeys are settings an older file may still hold, with what to do about each: an unknown key stops chiron, so
+// the message has to help.
+var formerKeys = map[string]string{
+	"autoApprove":   "was renamed auto_approve (in each of the mcpServers)",
+	"builtin_tools": "was removed: pass --no-builtin to leave the built-in tools out",
+	"streaming":     "was removed: replies are always streamed",
+}
+
 // Load reads the config file at path. A missing file returns an error that satisfies
 // errors.Is(err, fs.ErrNotExist) so callers can treat the default path as optional. A key that is not a
 // setting is an error that names the key and the file. "${NAME}" in model, base_url and api_key is replaced
@@ -213,8 +205,10 @@ func Load(path string, warn io.Writer) (File, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
-		if strings.Contains(err.Error(), `unknown field "autoApprove"`) {
-			return File{}, fmt.Errorf("parsing %s: autoApprove was renamed auto_approve (in each of the mcpServers): %w", path, err)
+		for key, instead := range formerKeys {
+			if strings.Contains(err.Error(), `unknown field "`+key+`"`) {
+				return File{}, fmt.Errorf("parsing %s: %s %s: %w", path, key, instead, err)
+			}
 		}
 		return File{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
@@ -238,14 +232,11 @@ func Load(path string, warn io.Writer) (File, error) {
 	return f, nil
 }
 
-// Resolve applies the precedence flags > file > default. The API key comes from apiKeyEnv (the value of
-// OPENAI_API_KEY) or the file; there is no flag for it on purpose, since it would end up in shell history and
-// process listings. path names the file in error messages.
-func Resolve(file File, path string, apiKeyEnv string, flags Flags) (Config, error) {
-	if err := validateEffort(file.ReasoningEffort, "reasoning_effort in "+path, false); err != nil {
-		return Config{}, err
-	}
-	if err := validateEffort(flags.ReasoningEffort, "--reasoning-effort", true); err != nil {
+// Resolve settles the configuration from the file and the defaults; model, if given (--model), beats the file's. The
+// API key comes from apiKeyEnv (the value of OPENAI_API_KEY) or the file; there is no flag for it on purpose, since it
+// would end up in shell history and process listings. path names the file in error messages.
+func Resolve(file File, path string, apiKeyEnv string, model string) (Config, error) {
+	if err := validateEffort(file.ReasoningEffort, "reasoning_effort in "+path); err != nil {
 		return Config{}, err
 	}
 	if file.MaxOutputTokens < 0 {
@@ -255,45 +246,26 @@ func Resolve(file File, path string, apiKeyEnv string, flags Flags) (Config, err
 		return Config{}, fmt.Errorf("max_context_tokens in %s must be positive, not %d", path, file.MaxContextTokens)
 	}
 
-	effort := cmp.Or(flags.ReasoningEffort, file.ReasoningEffort)
-	if effort == "default" {
-		effort = ""
-	}
-
-	streaming := true
-	if file.Streaming != nil {
-		streaming = *file.Streaming
-	}
-	if flags.Streaming != nil {
-		streaming = *flags.Streaming
-	}
-
 	return Config{
-		Model:   cmp.Or(flags.Model, file.Model, DefaultModel),
-		BaseURL: cmp.Or(flags.BaseURL, file.BaseURL),
+		Model:   cmp.Or(model, file.Model, DefaultModel),
+		BaseURL: file.BaseURL,
 		// Trimmed: a line end picked up from a file or a variable cannot go into an HTTP header.
 		APIKey:           cmp.Or(strings.TrimSpace(apiKeyEnv), strings.TrimSpace(file.APIKey)),
-		ReasoningEffort:  effort,
-		Streaming:        streaming,
+		ReasoningEffort:  file.ReasoningEffort,
 		MCPServers:       file.MCPServers,
 		MaxOutputTokens:  file.MaxOutputTokens,
 		MaxContextTokens: file.MaxContextTokens,
 		AutoCompact:      file.AutoCompact,
 		Sessions:         file.Sessions == nil || *file.Sessions,
-		BuiltinTools:     file.BuiltinTools == nil || *file.BuiltinTools,
 
 		AllowPrivateFetch: file.AllowPrivateFetch,
 	}, nil
 }
 
-// validateEffort accepts an empty value, one of Efforts, and "default" where allowed.
-func validateEffort(value, where string, allowDefault bool) error {
-	if value == "" || slices.Contains(Efforts, value) || (allowDefault && value == "default") {
+// validateEffort accepts an empty value and one of Efforts.
+func validateEffort(value, where string) error {
+	if value == "" || slices.Contains(Efforts, value) {
 		return nil
 	}
-	valid := slices.Clone(Efforts)
-	if allowDefault {
-		valid = append(valid, "default")
-	}
-	return fmt.Errorf("%s: %q is not one of %s", where, value, strings.Join(valid, ", "))
+	return fmt.Errorf("%s: %q is not one of %s", where, value, strings.Join(Efforts, ", "))
 }

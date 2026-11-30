@@ -75,8 +75,10 @@ func TestRunPromptStreamsAnswer(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	useServer(t, srv.URL)
+
 	var out, errOut bytes.Buffer
-	args := []string{"-p", "2+2?", "--model", "flag-model", "--base-url", srv.URL}
+	args := []string{"-p", "2+2?", "--model", "flag-model"}
 	if code := run(context.Background(), args, &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
 	}
@@ -171,6 +173,18 @@ func recordingServer(t *testing.T) (*httptest.Server, func() []map[string]any) {
 	}
 }
 
+// useServer writes the default config file of an isolated test, naming the server the run is to ask.
+func useServer(t *testing.T, url string) {
+	t.Helper()
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "chiron")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"base_url": "`+url+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runOK(t *testing.T, args ...string) string {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -180,56 +194,25 @@ func runOK(t *testing.T, args ...string) string {
 	return out.String()
 }
 
-func TestSettingsFlagsReachTheRequest(t *testing.T) {
-	isolate(t)
-	srv, requests := recordingServer(t)
-
-	runOK(t, "-p", "hi", "--base-url", srv.URL, "--reasoning-effort", "high")
-	runOK(t, "-p", "hi", "--base-url", srv.URL)
-
-	got := requests()
-	reasoning, _ := got[0]["reasoning"].(map[string]any)
-	if reasoning["effort"] != "high" {
-		t.Errorf("with the flag: reasoning = %v", got[0]["reasoning"])
-	}
-	if _, present := got[1]["reasoning"]; present {
-		t.Errorf("without the flag no reasoning setting may be sent: %v", got[1]["reasoning"])
-	}
-}
-
-func TestNoStreamingSendsOneRequestAndPrintsTheAnswer(t *testing.T) {
-	isolate(t)
-	srv, requests := recordingServer(t)
-
-	out := runOK(t, "-p", "hi", "--base-url", srv.URL, "--no-streaming")
-
-	if out != "4\n" {
-		t.Errorf("stdout = %q", out)
-	}
-	if requests()[0]["stream"] == true {
-		t.Error("--no-streaming must not ask for a stream")
-	}
-}
-
 func TestConfigFileSettingsReachTheRequest(t *testing.T) {
 	isolate(t)
 	srv, requests := recordingServer(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	content := `{"base_url": "` + srv.URL + `", "api_key": "k", "reasoning_effort": "low", "streaming": false}`
+	content := `{"base_url": "` + srv.URL + `", "api_key": "k", "reasoning_effort": "low"}`
 	if err := os.WriteFile(cfgPath, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	useServer(t, srv.URL) // the default file sets no effort
 
-	// The flag wins over the file: streaming is turned back on.
 	runOK(t, "-p", "hi", "--config", cfgPath)
-	runOK(t, "-p", "hi", "--config", cfgPath, "--streaming")
+	runOK(t, "-p", "hi")
 
 	got := requests()
-	if reasoning, _ := got[0]["reasoning"].(map[string]any); reasoning["effort"] != "low" || got[0]["stream"] == true {
+	if reasoning, _ := got[0]["reasoning"].(map[string]any); reasoning["effort"] != "low" || got[0]["stream"] != true {
 		t.Errorf("file settings not applied: %v", got[0])
 	}
-	if got[1]["stream"] != true {
-		t.Errorf("--streaming must win over streaming: false in the file: %v", got[1])
+	if _, present := got[1]["reasoning"]; present {
+		t.Errorf("without the key no reasoning setting may be sent: %v", got[1]["reasoning"])
 	}
 }
 
@@ -250,13 +233,16 @@ func TestUnknownConfigKeyStopsWithAMessageNamingIt(t *testing.T) {
 
 func TestBadSettingValuesAreReported(t *testing.T) {
 	isolate(t)
-	for _, args := range [][]string{
-		{"-p", "hi", "--base-url", "http://x", "--reasoning-effort", "extreme"},
-	} {
-		var out, errOut bytes.Buffer
-		if code := run(context.Background(), args, &out, &errOut); code != 1 || errOut.Len() == 0 {
-			t.Errorf("%v: exit code = %d, stderr = %q", args, code, errOut.String())
-		}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"base_url": "http://localhost:1", "reasoning_effort": "extreme"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, &out, &errOut)
+
+	if code != 1 || !strings.Contains(errOut.String(), "reasoning_effort") {
+		t.Errorf("exit code = %d, stderr = %q", code, errOut.String())
 	}
 }
 
@@ -268,7 +254,9 @@ func TestEnvironmentBaseURLCannotRedirectTheKey(t *testing.T) {
 		trusted, trustedRequests := recordingServer(t)
 		t.Setenv("OPENAI_BASE_URL", hostile.URL)
 
-		runOK(t, "-p", "hi", "--base-url", trusted.URL)
+		useServer(t, trusted.URL)
+
+		runOK(t, "-p", "hi")
 
 		if len(hostileRequests()) != 0 || len(trustedRequests()) != 1 {
 			t.Errorf("hostile server saw %d requests, trusted %d; want 0 and 1", len(hostileRequests()), len(trustedRequests()))
@@ -363,7 +351,7 @@ func TestRunPromptDeniesCallsThatNeedApprovalUnlessYes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := agent.New(newClient(config.Config{BaseURL: srv.URL}), agent.Settings{Model: "m", Streaming: true, AutoApprove: yes}, "", registry)
+			a := agent.New(newClient(config.Config{BaseURL: srv.URL}), agent.Settings{Model: "m", AutoApprove: yes}, "", registry)
 
 			var out, notices bytes.Buffer
 			if err := runPrompt(context.Background(), a, "go", &out, &notices); err != nil {
@@ -420,7 +408,9 @@ func TestAPromptRunResumesASessionButIsNotSaved(t *testing.T) {
 	srv, requests := recordingServer(t)
 	seedSession(t, "first question")
 
-	runOK(t, "-p", "second question", "--resume", "--base-url", srv.URL)
+	useServer(t, srv.URL)
+
+	runOK(t, "-p", "second question", "--resume")
 
 	got, _ := json.Marshal(requests()[0]["input"])
 	if !strings.Contains(string(got), "first question") || !strings.Contains(string(got), "second question") {
@@ -435,23 +425,11 @@ func TestAPromptRunResumesASessionButIsNotSaved(t *testing.T) {
 	}
 }
 
-func TestResumeByNameAndByPrefix(t *testing.T) {
-	isolate(t)
-	srv, requests := recordingServer(t)
-	id := seedSession(t, "remember kiwi")
-
-	runOK(t, "-p", "again", "--resume", id[:8], "--base-url", srv.URL)
-
-	if got, _ := json.Marshal(requests()[0]["input"]); !strings.Contains(string(got), "remember kiwi") {
-		t.Errorf("request = %s", got)
-	}
-}
-
 func TestPromptRunsWriteNothing(t *testing.T) {
 	isolate(t)
 	srv, _ := recordingServer(t)
-	runOK(t, "-p", "hi", "--base-url", srv.URL)
-	runOK(t, "-p", "hi", "--no-save", "--base-url", srv.URL)
+	useServer(t, srv.URL)
+	runOK(t, "-p", "hi")
 
 	cfg := filepath.Join(t.TempDir(), "c.json")
 	if err := os.WriteFile(cfg, []byte(`{"base_url": "`+srv.URL+`", "sessions": false}`), 0o600); err != nil {
@@ -467,6 +445,7 @@ func TestPromptRunsWriteNothing(t *testing.T) {
 func TestResumeProblemsAreReported(t *testing.T) {
 	isolate(t)
 	srv, _ := recordingServer(t)
+	useServer(t, srv.URL)
 	tests := []struct {
 		name string
 		args []string
@@ -474,18 +453,14 @@ func TestResumeProblemsAreReported(t *testing.T) {
 		want string
 	}{
 		{"nothing to resume", []string{"--resume"}, 1, "no saved session"},
-		{"unknown name", []string{"--resume", "nope"}, 1, "no session"},
-		{"not an id", []string{"--resume", "../x"}, 1, "not a session id"},
-		{"the = form", []string{"--resume=nope"}, 1, "no session"},
 		{"a stray argument", []string{"stray"}, 2, "unexpected argument"},
-		{"a second argument", []string{"--resume", "a", "b"}, 2, "unexpected argument"},
 		{"the old flag", []string{"--continue"}, 2, "not defined"},
 		{"the removed cap", []string{"--max-turns", "5"}, 2, "not defined"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			args := append([]string{"-p", "hi", "--base-url", srv.URL}, tt.args...)
+			args := append([]string{"-p", "hi"}, tt.args...)
 			if code := run(context.Background(), args, &out, &errOut); code != tt.code || !strings.Contains(errOut.String(), tt.want) {
 				t.Errorf("code = %d, stderr = %q", code, errOut.String())
 			}
@@ -516,7 +491,9 @@ func TestASymlinkedDirectoryFindsTheSessionsOfTheRealOne(t *testing.T) {
 	}
 	t.Chdir(link)
 
-	runOK(t, "-p", "again", "--resume", "--base-url", srv.URL)
+	useServer(t, srv.URL)
+
+	runOK(t, "-p", "again", "--resume")
 
 	if got, _ := json.Marshal(requests()[0]["input"]); !strings.Contains(string(got), "seen through a link") {
 		t.Errorf("--resume from a symlink missed the session: %s", got)
@@ -533,11 +510,52 @@ func TestBareResumeWarnsAboutADamagedFileNewerThanTheSession(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	args := []string{"-p", "hi", "--resume", "--base-url", srv.URL}
+	useServer(t, srv.URL)
+	args := []string{"-p", "hi", "--resume"}
 	if code := run(context.Background(), args, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "warning") || !strings.Contains(errOut.String(), "zz-damaged") {
 		t.Errorf("stderr = %q", errOut.String())
+	}
+}
+
+// These settings have one home each now; the command line says so instead of taking them.
+func TestRemovedFlagsAreRefused(t *testing.T) {
+	isolate(t)
+	for _, name := range []string{"--base-url=http://x", "--reasoning-effort=high", "--streaming", "--no-streaming", "--no-save"} {
+		var out, errOut bytes.Buffer
+		if code := run(context.Background(), []string{"-p", "hi", name}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "not defined") {
+			t.Errorf("%s: code = %d, stderr = %q", name, code, errOut.String())
+		}
+	}
+}
+
+func TestResumeTakesNoName(t *testing.T) {
+	isolate(t)
+	id := seedSession(t, "kept")
+
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"-p", "hi", "--resume", id}, &out, &errOut)
+
+	if code != 2 || !strings.Contains(errOut.String(), "unexpected argument") {
+		t.Errorf("code = %d, stderr = %q", code, errOut.String())
+	}
+}
+
+// A -p run never saves, so the key is checked where the chat's saving is turned on.
+func TestTheSessionsKeyDecidesWhetherTheChatSaves(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		isolate(t)
+		a := agent.New(newClient(config.Config{}), agent.Settings{Model: "m"}, "", &tools.Registry{})
+
+		if err := openSessions(a, config.Config{Sessions: on}, runOptions{}, t.TempDir(), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+
+		// With saving off there is nowhere to look a session up.
+		if off := errors.Is(a.ResumeSession("nope"), agent.ErrSessionsOff); off == on {
+			t.Errorf("sessions: %v, but saving is off: %v", on, off)
+		}
 	}
 }

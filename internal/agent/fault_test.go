@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/qsrahman/chiron/internal/tools"
 )
 
 // objectError is the other way a server reports an error inside a stream: an event with an "error" member, which
@@ -42,21 +40,6 @@ func TestAPassingFaultInAStreamIsRetried(t *testing.T) {
 				t.Errorf("requests = %d, want 2", srv.requestCount())
 			}
 		})
-	}
-}
-
-func TestAPassingFaultIsRetriedWithoutStreaming(t *testing.T) {
-	failed := reply{json: true, body: `{"id":"r","object":"response","status":"failed","output":[],"error":{"code":"server_error","message":"boom"}}`}
-	srv := newScriptedServer(t, failed, jsonResponse(messageItem("ok")))
-	settings := testSettings("m")
-	settings.Streaming = false
-	a := New(srv.client(), settings, "", &tools.Registry{})
-	a.busyDelay = time.Millisecond
-
-	events := drain(t, a.Send(context.Background(), "hi"))
-
-	if _, ok := lastEvent(events).(Done); !ok || srv.requestCount() != 2 {
-		t.Errorf("last = %#v, requests = %d", lastEvent(events), srv.requestCount())
 	}
 }
 

@@ -46,23 +46,19 @@ data: {"type":"response.completed","sequence_number":1,"response":{"id":"r","obj
 
 func TestBuiltinToolsAreOfferedUnlessSwitchedOff(t *testing.T) {
 	tests := []struct {
-		name    string
-		setting string // added to the config file
-		flags   []string
-		want    bool
+		name  string
+		flags []string
+		want  bool
 	}{
 		{name: "by default", want: true},
-		{name: "switched on", setting: `, "builtin_tools": true`, want: true},
-		{name: "switched off in the file", setting: `, "builtin_tools": false`},
-		{name: "switched off for one run", flags: []string{"--no-builtin"}},
-		{name: "the flag wins over the file", setting: `, "builtin_tools": true`, flags: []string{"--no-builtin"}},
+		{name: "switched off", flags: []string{"--no-builtin"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			isolate(t)
 			srv, requests := recordingServer(t)
 			cfg := filepath.Join(t.TempDir(), "config.json")
-			if err := os.WriteFile(cfg, []byte(`{"base_url": "`+srv.URL+`"`+tt.setting+`}`), 0o600); err != nil {
+			if err := os.WriteFile(cfg, []byte(`{"base_url": "`+srv.URL+`"}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
@@ -95,8 +91,10 @@ func TestAPromptRunReadsAFileOfTheWorkingDirectoryWithoutAsking(t *testing.T) {
 	}
 	srv, requests := callingModel(t, "read_file", `"{\"path\":\"notes.txt\"}"`)
 
+	useServer(t, srv.URL)
+
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go", "--base-url", srv.URL}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 	}
 

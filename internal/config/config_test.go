@@ -31,7 +31,6 @@ func TestLoad(t *testing.T) {
 		"base_url": "http://localhost:11434/v1",
 		"api_key": "${TEST_KEY}",
 		"reasoning_effort": "low",
-		"streaming": false,
 		"max_context_tokens": 32000,
 		"max_output_tokens": 4000,
 		"auto_compact": true,
@@ -47,9 +46,6 @@ func TestLoad(t *testing.T) {
 		got.ReasoningEffort != "low" ||
 		got.MaxContextTokens != 32000 || got.MaxOutputTokens != 4000 || !got.AutoCompact {
 		t.Errorf("Load() = %+v", got)
-	}
-	if got.Streaming == nil || *got.Streaming {
-		t.Errorf("streaming = %v, want false", got.Streaming)
 	}
 	if len(got.MCPServers) != 1 {
 		t.Errorf("mcpServers should be accepted: %v", got.MCPServers)
@@ -142,35 +138,28 @@ func TestLoadWarnsAboutReadableLiteralKey(t *testing.T) {
 }
 
 func TestResolvePrecedence(t *testing.T) {
-	file := File{Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low", Streaming: new(false)}
+	file := File{Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low"}
+	fromFile := Config{Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low"}
+	withEnvKey, withModel := fromFile, fromFile
+	withEnvKey.APIKey, withModel.Model = "env-key", "flag-model"
 	tests := []struct {
 		name   string
 		file   File
 		apiKey string
-		flags  Flags
+		model  string
 		want   Config
 	}{
-		{"defaults only", File{}, "", Flags{}, Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, Streaming: true}},
-		{"file wins over default", file, "", Flags{},
-			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key", ReasoningEffort: "low"}},
-		{"the key from the environment wins over the file", file, "env-key", Flags{},
-			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "env-key", ReasoningEffort: "low"}},
-		{"flags win over the file", file, "", Flags{Model: "flag-model", BaseURL: "flag-url", ReasoningEffort: "high", Streaming: new(true)},
-			Config{BuiltinTools: true, Sessions: true, Model: "flag-model", BaseURL: "flag-url", APIKey: "file-key", ReasoningEffort: "high", Streaming: true}},
-		{"sessions can be turned off in the file", File{Sessions: new(false)}, "", Flags{},
-			Config{BuiltinTools: true, Model: DefaultModel, Streaming: true}},
-		{"private addresses can be allowed in the file", File{AllowPrivateFetch: true}, "", Flags{},
-			Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, Streaming: true, AllowPrivateFetch: true}},
-		{"the built-in tools can be turned off in the file", File{BuiltinTools: new(false)}, "", Flags{},
-			Config{Sessions: true, Model: DefaultModel, Streaming: true}},
-		{"default leaves the effort out", file, "", Flags{ReasoningEffort: "default"},
-			Config{BuiltinTools: true, Sessions: true, Model: "file-model", BaseURL: "file-url", APIKey: "file-key"}},
-		{"streaming defaults to true when only the effort is set", File{ReasoningEffort: "none"}, "", Flags{},
-			Config{BuiltinTools: true, Sessions: true, Model: DefaultModel, ReasoningEffort: "none", Streaming: true}},
+		{"defaults only", File{}, "", "", Config{Sessions: true, Model: DefaultModel}},
+		{"file wins over default", file, "", "", fromFile},
+		{"the key from the environment wins over the file", file, "env-key", "", withEnvKey},
+		{"--model wins over the file", file, "", "flag-model", withModel},
+		{"sessions can be turned off in the file", File{Sessions: new(false)}, "", "", Config{Model: DefaultModel}},
+		{"private addresses can be allowed in the file", File{AllowPrivateFetch: true}, "", "",
+			Config{Sessions: true, Model: DefaultModel, AllowPrivateFetch: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Resolve(tt.file, "config.json", tt.apiKey, tt.flags)
+			got, err := Resolve(tt.file, "config.json", tt.apiKey, tt.model)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,20 +172,18 @@ func TestResolvePrecedence(t *testing.T) {
 
 func TestResolveRejectsBadValues(t *testing.T) {
 	tests := []struct {
-		name  string
-		file  File
-		flags Flags
-		want  string
+		name string
+		file File
+		want string
 	}{
-		{"file effort", File{ReasoningEffort: "extreme"}, Flags{}, `reasoning_effort in cfg.json: "extreme" is not one of none, minimal, low, medium, high, xhigh, max`},
-		{"flag effort", File{}, Flags{ReasoningEffort: "extreme"}, `--reasoning-effort: "extreme" is not one of`},
-		{"default is not valid in the file", File{ReasoningEffort: "default"}, Flags{}, `"default" is not one of`},
-		{"max_context_tokens", File{MaxContextTokens: -1}, Flags{}, "max_context_tokens in cfg.json must be positive"},
-		{"max_output_tokens", File{MaxOutputTokens: -1}, Flags{}, "max_output_tokens in cfg.json must be positive"},
+		{"effort", File{ReasoningEffort: "extreme"}, `reasoning_effort in cfg.json: "extreme" is not one of none, minimal, low, medium, high, xhigh, max`},
+		{"default is no effort", File{ReasoningEffort: "default"}, `"default" is not one of`},
+		{"max_context_tokens", File{MaxContextTokens: -1}, "max_context_tokens in cfg.json must be positive"},
+		{"max_output_tokens", File{MaxOutputTokens: -1}, "max_output_tokens in cfg.json must be positive"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Resolve(tt.file, "cfg.json", "", tt.flags)
+			_, err := Resolve(tt.file, "cfg.json", "", "")
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want it to contain %q", err, tt.want)
 			}
@@ -348,7 +335,7 @@ func TestResolveTrimsTheAPIKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Resolve(File{APIKey: tt.file}, "config.json", tt.env, Flags{})
+			got, err := Resolve(File{APIKey: tt.file}, "config.json", tt.env, "")
 			if err != nil || got.APIKey != tt.want {
 				t.Errorf("api key = %q, %v; want %q", got.APIKey, err, tt.want)
 			}
@@ -377,6 +364,19 @@ func TestServerTimeoutsMustBeAPositiveNumberOfSeconds(t *testing.T) {
 					t.Errorf("error %q does not name the key", err)
 				}
 			})
+		}
+	}
+}
+
+// An old file stops chiron, so the message has to say what to do instead.
+func TestARemovedKeySaysWhatToDo(t *testing.T) {
+	for key, want := range map[string]string{
+		"streaming":     "streaming was removed: replies are always streamed",
+		"builtin_tools": "builtin_tools was removed: pass --no-builtin",
+	} {
+		_, err := Load(writeConfig(t, `{"`+key+`": false}`, 0o600), &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want %q", key, err, want)
 		}
 	}
 }

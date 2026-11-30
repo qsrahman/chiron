@@ -47,21 +47,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	prompt := flags.String("p", "", "send `prompt` non-interactively, print the answer and exit")
 	configPath := flags.String("config", "", "config file (default ~/.config/chiron/config.json)")
 
-	var given config.Flags
-	flags.StringVar(&given.Model, "model", "", "model name (default from the config file, or built in)")
-	flags.StringVar(&given.BaseURL, "base-url", "", "API base URL for OpenAI-compatible servers")
-	flags.StringVar(&given.ReasoningEffort, "reasoning-effort", "", "reasoning effort: none, minimal, low, medium, high, xhigh, max, or default to send none")
-	// Two flags make a three-state setting: not given, on, off.
+	model := flags.String("model", "", "model name (default from the config file, or built in)")
 	noMCP := flags.Bool("no-mcp", false, "do not start the MCP servers of the config file")
-	noSave := flags.Bool("no-save", false, "do not save this conversation")
 	noBuiltin := flags.Bool("no-builtin", false, "do not offer the built-in tools")
-	var resume resumeFlag
-	flags.Var(&resume, "resume", "resume the latest saved conversation of this directory, or the one named ID (--resume ID or --resume=ID)")
+	resume := flags.Bool("resume", false, "resume the latest saved conversation of this directory")
 	yes := flags.Bool("yes", false, "allow every tool call without asking (in -p mode, calls that would ask are denied without it)")
-	flags.BoolFunc("streaming", "stream the reply as it arrives (the default)", func(string) error { given.Streaming = new(true); return nil })
-	flags.BoolFunc("no-streaming", "send one request and show the whole reply at once", func(string) error { given.Streaming = new(false); return nil })
 
-	if !parseFlags(flags, args, &resume, stderr) {
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "chiron: unexpected argument %q\n", flags.Arg(0))
 		return 2
 	}
 	if *showVersion {
@@ -69,9 +65,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	cfg, err := loadConfig(*configPath, given, stderr)
+	cfg, err := loadConfig(*configPath, *model, stderr)
 	if err == nil {
-		err = start(ctx, cfg, runOptions{prompt: *prompt, autoApprove: *yes, noMCP: *noMCP, noSave: *noSave, noBuiltin: *noBuiltin, resume: resume}, stdout, stderr)
+		err = start(ctx, cfg, runOptions{prompt: *prompt, autoApprove: *yes, noMCP: *noMCP, noBuiltin: *noBuiltin, resume: *resume}, stdout, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "chiron:", err)
@@ -80,52 +76,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// resumeFlag is --resume with an optional ID: bare it means the latest session of this directory. The flag package
-// gives a bare flag no value and reads "--resume ID" as a flag followed by an argument, which parseFlags joins up.
-type resumeFlag struct {
-	set bool
-	id  string // empty: the latest session
-}
-
-func (r *resumeFlag) IsBoolFlag() bool { return true }
-func (r *resumeFlag) String() string   { return r.id }
-
-func (r *resumeFlag) Set(value string) error {
-	r.set = true
-	if value != "true" { // what the flag package passes for a bare flag; an ID never looks like it
-		r.id = value
-	}
-	return nil
-}
-
-// parseFlags parses args and takes the word after a bare --resume as its ID. The flag package stops at the first
-// word that is no flag, so the rest is parsed again. It reports false, after saying why, when the line is wrong.
-func parseFlags(flags *flag.FlagSet, args []string, resume *resumeFlag, stderr io.Writer) bool {
-	for {
-		if err := flags.Parse(args); err != nil {
-			return false
-		}
-		rest := flags.Args()
-		switch {
-		case len(rest) == 0:
-			return true
-		case resume.set && resume.id == "":
-			resume.id, args = rest[0], rest[1:]
-		default:
-			fmt.Fprintf(stderr, "chiron: unexpected argument %q\n", rest[0])
-			return false
-		}
-	}
-}
-
 // runOptions are the choices of one run that are not settings of the agent.
 type runOptions struct {
 	prompt      string // one prompt to send and print, instead of the chat UI
 	autoApprove bool   // --yes
 	noMCP       bool   // --no-mcp
-	noSave      bool   // --no-save
 	noBuiltin   bool   // --no-builtin
-	resume      resumeFlag
+	resume      bool   // --resume
 }
 
 // start builds the agent for the current directory and runs either one prompt or the chat UI.
@@ -139,7 +96,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		return fmt.Errorf("finding working directory: %w", err)
 	}
 	var builtins []tools.Tool
-	if cfg.BuiltinTools && !opts.noBuiltin {
+	if !opts.noBuiltin {
 		files, err := tools.OpenFiles(workDir, os.TempDir())
 		if err != nil {
 			return fmt.Errorf("setting up the file tools: %w", err)
@@ -155,7 +112,6 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	a := agent.New(newClient(cfg), agent.Settings{
 		Model:           cfg.Model,
 		ReasoningEffort: cfg.ReasoningEffort,
-		Streaming:       cfg.Streaming,
 		AutoApprove:     opts.autoApprove,
 
 		MaxOutputTokens:  cfg.MaxOutputTokens,
@@ -191,7 +147,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		Branch:  agent.GitBranch(ctx, workDir),
 	}
 	// The prompts you type are kept with the sessions, and by the same switch.
-	if stateDir, err := config.StateDir(); err == nil && cfg.Sessions && !opts.noSave {
+	if stateDir, err := config.StateDir(); err == nil && cfg.Sessions {
 		info.HistoryPath = filepath.Join(stateDir, "history")
 	}
 	if mcpc != nil {
@@ -202,7 +158,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 
 // loadConfig reads the config file and applies the key from the environment and the flags.
 // A missing file is fine for the default path but an error for an explicit --config.
-func loadConfig(path string, given config.Flags, warn io.Writer) (config.Config, error) {
+func loadConfig(path, model string, warn io.Writer) (config.Config, error) {
 	explicit := path != ""
 	if !explicit {
 		var err error
@@ -214,7 +170,7 @@ func loadConfig(path string, given config.Flags, warn io.Writer) (config.Config,
 	if err != nil && (explicit || !errors.Is(err, fs.ErrNotExist)) {
 		return config.Config{}, err
 	}
-	return config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), given)
+	return config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), model)
 }
 
 // runPrompt sends one prompt and streams the answer to w. After a retry the text of the failed attempt has
@@ -260,7 +216,7 @@ func newClient(cfg config.Config, extra ...option.RequestOption) openai.Client {
 func openSessions(a *agent.Agent, cfg config.Config, opts runOptions, workDir string, stderr io.Writer) error {
 	stateDir, err := config.StateDir()
 	if err != nil {
-		if opts.resume.set {
+		if opts.resume {
 			return err
 		}
 		return nil
@@ -275,23 +231,17 @@ func openSessions(a *agent.Agent, cfg config.Config, opts runOptions, workDir st
 	}
 
 	// A one-shot -p run is a script's call, not a conversation: it can resume a session but is never saved.
-	if cfg.Sessions && !opts.noSave && opts.prompt == "" {
+	if cfg.Sessions && opts.prompt == "" {
 		a.EnableSessions(store, workDir, endpoint)
 	}
 
-	if !opts.resume.set {
+	if !opts.resume {
 		return nil
 	}
 
-	var f session.File
-	if opts.resume.id == "" {
-		var damaged []string
-		f, damaged, err = store.Latest(workDir)
-		for _, d := range damaged { // one of them may have been the session meant
-			fmt.Fprintln(stderr, "chiron: warning:", d)
-		}
-	} else {
-		f, err = store.Load(opts.resume.id)
+	f, damaged, err := store.Latest(workDir)
+	for _, d := range damaged { // one of them may have been the session meant
+		fmt.Fprintln(stderr, "chiron: warning:", d)
 	}
 	if err != nil {
 		return err

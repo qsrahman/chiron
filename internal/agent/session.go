@@ -246,7 +246,7 @@ type SessionInfo struct {
 }
 
 // ErrSessionsOff is returned by ListSessions when saving is not enabled.
-var ErrSessionsOff = errors.New("sessions are off (sessions: false in the config file, or --no-save)")
+var ErrSessionsOff = errors.New("sessions are off (sessions: false in the config file)")
 
 // ErrCurrentSession is returned by DeleteSession for the session the conversation is saved in: the next save would
 // write its file again.

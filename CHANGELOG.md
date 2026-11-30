@@ -4,6 +4,17 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Removed
+
+- **Settings that had another home.** An old config file or script that uses one now stops with an error.
+  - `--base-url`: set `base_url` in the config file, or name another file with `--config`.
+  - `--reasoning-effort`: set `reasoning_effort`, or use `/effort` in the chat.
+  - `--no-save`: set `"sessions": false`.
+  - The `builtin_tools` key: pass `--no-builtin`.
+  - `--streaming`, `--no-streaming` and the `streaming` key: replies are always streamed. A server whose streaming is
+    broken is no longer supported.
+  - `--resume ID`: `--resume` resumes the latest conversation of the directory; pick another with `/sessions`.
+
 ## [0.14.0] - 2026-11-30
 
 ### Added

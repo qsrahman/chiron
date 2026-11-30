@@ -13,7 +13,7 @@ import (
 
 func agentWithWeb(t *testing.T, srv *fakeServer) *Agent {
 	t.Helper()
-	a := New(srv.client(), Settings{Model: "m", Streaming: true}, "", &tools.Registry{})
+	a := New(srv.client(), Settings{Model: "m"}, "", &tools.Registry{})
 	registry, err := a.RegistryFor(tools.WebTools(tools.WebOptions{AllowPrivate: true})...)
 	if err != nil {
 		t.Fatal(err)

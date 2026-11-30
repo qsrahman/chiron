@@ -148,32 +148,16 @@ func (s *Store) Stamp(id string) (time.Time, error) {
 	return info.ModTime(), nil
 }
 
-// Load reads the session named id, or the only one whose name starts with it.
+// Load reads the session named id.
 func (s *Store) Load(id string) (File, error) {
 	if !validID.MatchString(id) {
 		return File{}, fmt.Errorf("%q is not a session id", id)
 	}
-	names, err := s.names()
-	if err != nil {
-		return File{}, err
-	}
-	var found []string
-	for _, n := range names {
-		if n == id {
-			found = []string{n}
-			break
-		}
-		if strings.HasPrefix(n, id) {
-			found = append(found, n)
-		}
-	}
-	switch len(found) {
-	case 0:
+	f, err := s.read(id)
+	if errors.Is(err, os.ErrNotExist) {
 		return File{}, fmt.Errorf("no session %q (/sessions lists them)", id)
-	case 1:
-		return s.read(found[0])
 	}
-	return File{}, fmt.Errorf("%q matches %d sessions: give more of the name", id, len(found))
+	return f, err
 }
 
 // List returns the sessions that match, the most recently written first, at most limit of them (0 means all). The

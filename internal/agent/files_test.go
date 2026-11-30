@@ -24,7 +24,7 @@ func agentWithFiles(t *testing.T, srv *fakeServer) (*Agent, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(files.Close)
-	a := New(srv.client(), Settings{Model: "m", Streaming: true}, "", &tools.Registry{})
+	a := New(srv.client(), Settings{Model: "m"}, "", &tools.Registry{})
 	registry, err := a.RegistryFor(append(files.Tools(), files.ShellTools(temp)...)...)
 	if err != nil {
 		t.Fatal(err)

@@ -105,7 +105,7 @@ func (f *fakeServer) requestCount() int {
 // testSettings are the settings most tests use. They allow every call, since most tests are about something other
 // than approval; the approval tests turn that off.
 func testSettings(model string) Settings {
-	return Settings{Model: model, Streaming: true, AutoApprove: true}
+	return Settings{Model: model, AutoApprove: true}
 }
 
 // newTestAgent returns an agent without tools, talking to the fake server.
@@ -330,24 +330,6 @@ func TestReasoningEffortIsSentOnlyWhenSet(t *testing.T) {
 	reasoning, _ := srv.request(t, 0)["reasoning"].(map[string]any)
 	if reasoning["effort"] != "low" {
 		t.Errorf("reasoning = %v, want effort low", srv.request(t, 0)["reasoning"])
-	}
-}
-
-func TestNonStreamingMode(t *testing.T) {
-	srv := newScriptedServer(t, jsonResponse(messageItem("whole reply")))
-	settings := testSettings("m")
-	settings.Streaming = false
-
-	events := drain(t, New(srv.client(), settings, "", &tools.Registry{}).Send(context.Background(), "hi"))
-
-	if got := streamedText(events); got != "whole reply" {
-		t.Errorf("text = %q", got)
-	}
-	if _, ok := lastEvent(events).(Done); !ok {
-		t.Errorf("last event = %#v", lastEvent(events))
-	}
-	if srv.request(t, 0)["stream"] == true {
-		t.Error("a non-streaming request must not ask for a stream")
 	}
 }
 

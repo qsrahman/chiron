@@ -79,7 +79,7 @@ func realAgent(t *testing.T, registry *tools.Registry) *Agent {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), config.Flags{})
+	cfg, err := config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func realAgent(t *testing.T, registry *tools.Registry) *Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(openai.NewClient(opts...), Settings{Model: cfg.Model, ReasoningEffort: cfg.ReasoningEffort, Streaming: cfg.Streaming}, instructions, registry)
+	return New(openai.NewClient(opts...), Settings{Model: cfg.Model, ReasoningEffort: cfg.ReasoningEffort}, instructions, registry)
 }
 
 // askAgent sends one prompt and returns the streamed answer.
