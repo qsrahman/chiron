@@ -265,15 +265,20 @@ because tool language in such a prompt makes some models type tool calls as text
 - **Limits:** there is no cap on the number of model calls for one prompt (Ctrl-C cancels a turn). A model that
   repeats the same tool call with the same result 3 times in 10 steps is told so in its instructions (you see a notice)
   and can change course, and one that goes on until 6 is stopped; a model that keeps trying different things is not, so
-  watch a long unattended `-p` run; a stream that goes silent for 2 minutes is abandoned; at most 8
+  watch a long unattended `-p` run; a request that stays silent for 10 minutes is abandoned; at most 8
   read-only tool calls run at once; a tool result over 20 KiB, an error too,
   keeps its start and its end with a note between.
 - **Context budget:** `max_context_tokens` (default 65,536) is the size a whole request may have (instructions, tool
   definitions and history, not the reply). It is an estimate (about 4 bytes a token), corrected with the count the
   server sends back. Keep it well below the model's real window. When a round of tool calls would push the next
-  request over it, the results of earlier rounds are shortened first (a result over 8,000 characters keeps its first
-  4,000 and last 1,000 characters and says how much is hidden), then dropped; only if even the newest results do not
-  fit, the turn stops with a note. If the server refuses a request as too long, at once or inside the reply, it is sent once more, shorter.
+  request over it, the tool calls and results of earlier turns, which saving the turn drops anyway, go first. Then
+  the results of earlier rounds are shortened (a result over 8,000 characters keeps its first 4,000 and last 1,000
+  characters and says how much is hidden), then dropped, oldest first, until the request is down to three quarters of
+  the budget, so that this does not happen again at once: each time, a server has to read the conversation again.
+  If that is not enough, the long arguments of earlier calls, such as the content of a written file, are left out too:
+  the call keeps its short arguments, such as the path, and says what was left out. The todo list is never cut. Only
+  if even the newest results do not fit, the turn stops with a note. If the server refuses a request as too long, at
+  once or inside the reply, it is sent once more, shorter.
 - **Summaries:** `/compact` asks the model to write notes about the oldest turns and replaces them with those notes,
   keeping the newest turns as they are. The notes go first in every request, marked as notes and not instructions;
   there is only ever one summary (the next one builds on it). A summary that is empty, has no headings, is longer than

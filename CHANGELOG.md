@@ -34,7 +34,22 @@ All notable changes to the codebase are documented in this file. Format follows 
 - A tool card showed a list of objects, such as the todo list, as a scrap of JSON; it now counts the items.
 - The closed card of a failed shell command said only how it ended, such as `exit 1`; it now shows the last line the
   command complained with too, passing over lines with no word in them, such as the `+` of `git diff --check`,
-  and over the `FAIL` lines that end the output of `go test`.
+  and over the `FAIL` lines that end the output of `go test` and the compiler's `too many errors`. When `go test`
+  reports a failed test, it names that test.
+- `edit_file` with the same `old_text` and `new_text` now says what to send instead; a model repeated the call until
+  the turn was stopped.
+- A turn with a local model could end with `model stopped sending data` while the model was still working, since such a
+  server may send nothing while it reads a long prompt or writes a tool call. A silent request is now given up after 10
+  minutes instead of 2.
+- When a turn filled the context budget, old tool results were cut by only as much as was needed, so almost every
+  later round cut them again, and each cut made the server read the conversation again (about 5 minutes with a local
+  model). They are now cut to three quarters of the budget.
+- The turn after a long one could fail after a single call with `this turn grew past the context budget`, because it
+  still carried every call of the turn before, which saving it would have dropped. A full context now drops those
+  first.
+- A long turn that wrote many files ran out of context although every old result had been dropped, since the file
+  contents in its calls stayed. When the context is full, the long arguments of older calls are now left out too,
+  keeping short ones such as the path and naming what was left out.
 
 ### Changed
 

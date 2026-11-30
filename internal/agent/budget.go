@@ -1,8 +1,15 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/openai/openai-go/v3/packages/param"
+	"github.com/openai/openai-go/v3/responses"
 
 	"github.com/qsrahman/chiron/internal/tools"
 )
@@ -19,6 +26,12 @@ const (
 
 	// droppedOutput replaces a result when shortening is not enough.
 	droppedOutput = "[output dropped to fit the context]"
+
+	// An argument of an old call longer than longArgument bytes, such as the content of a written file, may be left
+	// out. Its name and size go under omittedArgument, which no tool of ours takes: a model that copies such a call is
+	// refused, where a note in place of the text could end up in a file.
+	longArgument    = 500
+	omittedArgument = "omitted_to_fit_context"
 )
 
 // shorten keeps the start and the end of a long text, which is what the model needs to read, and says how much
@@ -69,6 +82,78 @@ func dropOutputs(items []item, upto, needed int, placeholders bool) int {
 	return freed
 }
 
+// dropArguments leaves the long arguments out of the calls in items[:upto], oldest first, until about `needed` tokens
+// are freed. What names the work, such as a path, stays. The todo list is left alone, because the model reads it in
+// the call that set it. Like dropOutputs it replaces items, and returns the tokens freed.
+func dropArguments(items []item, upto, needed int) int {
+	freed := 0
+	for i := 0; i < upto && freed < needed; i++ {
+		if items[i].kind != kindCall {
+			continue
+		}
+		next, ok := withoutLongArguments(items[i])
+		if !ok {
+			continue
+		}
+		freed += items[i].tokens() - next.tokens()
+		items[i] = next
+	}
+	return freed
+}
+
+// withoutLongArguments returns the call item with its long arguments left out, and false if there is nothing to leave
+// out. The raw item is changed in those arguments only, so that what this version of the library does not know stays.
+func withoutLongArguments(it item) (item, bool) {
+	raw, err := json.Marshal(it.param)
+	if err != nil {
+		return item{}, false
+	}
+	var call map[string]json.RawMessage
+	var name, arguments string
+	if json.Unmarshal(raw, &call) != nil || json.Unmarshal(call["name"], &name) != nil ||
+		json.Unmarshal(call["arguments"], &arguments) != nil || name == tools.TodoName || len(arguments) <= longArgument {
+		return item{}, false
+	}
+	var values map[string]json.RawMessage
+	var omitted []string
+	if json.Unmarshal([]byte(arguments), &values) != nil || values == nil {
+		values = map[string]json.RawMessage{}
+		omitted = []string{sizeNote("arguments", arguments)}
+	}
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		if value := values[key]; len(value) > longArgument {
+			text := string(value)
+			_ = json.Unmarshal(value, &text) // a string is counted without its quotes and escapes
+			omitted = append(omitted, sizeNote(key, text))
+			delete(values, key)
+		}
+	}
+	if len(omitted) == 0 {
+		return item{}, false
+	}
+	values[omittedArgument], err = json.Marshal(strings.Join(omitted, ", "))
+	if err != nil {
+		return item{}, false
+	}
+	shorter, err := json.Marshal(values)
+	if err != nil {
+		return item{}, false
+	}
+	if call["arguments"], err = json.Marshal(string(shorter)); err != nil {
+		return item{}, false
+	}
+	if raw, err = json.Marshal(call); err != nil {
+		return item{}, false
+	}
+	it.param = param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(raw))
+	return it, true
+}
+
+// sizeNote says which argument was left out and how long it was.
+func sizeNote(name, value string) string {
+	return fmt.Sprintf("%s (%d characters)", name, utf8.RuneCountInString(value))
+}
+
 // maxContext is the budget for a request.
 func (a *Agent) maxContext() int { return a.settings.MaxContextTokens }
 
@@ -100,8 +185,11 @@ func (a *Agent) requestTokens(items []item) int {
 
 // fit makes the next request of a turn fit the budget after a round of tools. `sent` is how many items the last
 // response answered, so the server's count of that request is exact for them and only what came after is
-// estimated. Results of earlier rounds go first, so the work goes on; the latest ones are what the model has to
-// read next. It returns a note for the user for each step it took, and an error when even that is not enough.
+// estimated. The tool work of earlier turns goes first, since saving this turn drops it anyway. Results of earlier
+// rounds go next, then the long arguments of their calls, so the work goes on; the latest ones are what the model has
+// to read next. Both are cut to three quarters of the budget, not just under it: a server's prompt cache holds only
+// for an unchanged start, so each cut makes it read the request again, which takes a local model minutes. It returns a
+// note for the user for each step it took, and an error when even that is not enough.
 func (a *Agent) fit(t *turnState, sent int, serverInput int64, notice func(string)) error {
 	budget := a.maxContext()
 	used := a.requestTokens(t.items)
@@ -114,8 +202,22 @@ func (a *Agent) fit(t *turnState, sent int, serverInput int64, notice func(strin
 	if used <= budget {
 		return nil
 	}
-	if freed := dropOutputs(t.items, sent, used-budget, true); freed > 0 {
+	if kept, freed := dropEarlierWork(t.items); len(kept) < len(t.items) {
+		sent -= len(t.items) - len(kept)
+		t.items, t.forgotten = kept, t.forgotten+freed
+		a.fixTodoNotes(t.items)
+		notice("Context full: tool calls and results of earlier turns dropped")
+		used -= freed
+	}
+	if used <= budget {
+		return nil
+	}
+	if freed := dropOutputs(t.items, sent, used-budget*3/4, true); freed > 0 {
 		notice("Context full: older tool results shortened or dropped")
+		used -= freed
+	}
+	if freed := dropArguments(t.items, sent, used-budget*3/4); freed > 0 {
+		notice("Context full: long arguments of older tool calls left out")
 		used -= freed
 	}
 	if used <= budget {
@@ -128,8 +230,9 @@ func (a *Agent) fit(t *turnState, sent int, serverInput int64, notice func(strin
 	if used <= budget {
 		return nil
 	}
-	// The calls have run and may have had effects: keep the turn, with its results dropped, or every later request
-	// would carry them.
+	// The calls have run and may have had effects: keep the turn, with its results and long arguments dropped, or every
+	// later request would carry them.
 	dropOutputs(t.items, len(t.items), used, true)
+	dropArguments(t.items, len(t.items), used)
 	return fmt.Errorf("this turn grew past the context budget (about %d of %d tokens); ask for less, or raise max_context_tokens", used, budget)
 }

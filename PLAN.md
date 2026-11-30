@@ -110,8 +110,10 @@ implement the same interface.
    the model takes a different step, and does not outlive the turn. Measured on the configured model with a tool that
    never changes its answer: 6 of 6 turns ended by themselves with the notice and 1 of 6 without it (5 were stopped);
    with a locked file, 6 of 6 both ways, with 14 tool calls against 18. `TestRealAPILoopNotice` repeats it.
-8. Each response yields a `Usage` event (input and output tokens). A stream that sends nothing for 2 minutes
-   (`defaultIdleTimeout`) is abandoned with a "stopped sending data" error, which is not a user cancellation.
+8. Each response yields a `Usage` event (input and output tokens). A stream that sends nothing for 10 minutes
+   (`defaultIdleTimeout`) is abandoned with a "stopped sending data" error, which is not a user cancellation. It was
+   2 minutes until a local model (gemma4:12b-mlx on Ollama) lost a turn after 48 model calls: Ollama sends nothing
+   while it reads the prompt (about 8 s per 2,000 tokens there, with 50,000 to read) or while it writes a tool call.
 
 `Ctrl-C` cancels the context of the current turn only. Shell commands run in their own process group so cancel
 kills the whole tree.
@@ -278,10 +280,20 @@ Tokens are estimated at about 4 bytes of UTF-8 each (the opaque encrypted reason
 with the server's `usage.input_tokens` when present. That count includes the tool work of the turn before, which saving
 the new turn drops: its estimate is taken off, for the size shown and for the trigger of a summary.
 
-- **In a turn,** after each round with tools, if the next request would pass the budget: shorten tool results of earlier
-  rounds, oldest first (a result over 8,000 characters keeps its first 4,000 and last 1,000 with a note that says
-  how much is hidden and that the tool can be called again), then replace what is still too much by a placeholder;
-  then shorten the latest round's results; only if even that does not fit, keep the turn with a note and stop.
+- **In a turn,** after each round with tools, if the next request would pass the budget: first drop the reasoning, calls
+  and outputs of earlier turns, which saving this turn drops anyway (without this, the turn after a long one failed
+  after one call: 49,000 tokens of the one before, most of them the contents of files it wrote). Then shorten tool
+  results of earlier rounds, oldest first (a result over 8,000 characters keeps its first 4,000 and last 1,000 with a
+  note that says how much is hidden and that the tool can be called again), then replace what is still too much by a
+  placeholder, until the request is at three quarters of the budget; if outputs are not enough for that, replace the
+  arguments over 500 bytes of earlier rounds' calls (not `todo`) by `omitted_to_fit_context` naming each and its size, a
+  key no built-in tool accepts, so a model that copies it is refused instead of writing a placeholder into a file. This
+  is the one other place besides a cut-off reply where a response item is changed. In a measured turn of 88 calls, file
+  contents in `write_file` and `edit_file` calls were 31,000 of 38,000 tokens. Then shorten the latest round's results;
+  only if even that does not fit the budget, keep the turn with a note and stop. Freeing only what was needed was
+  measured on a local model: nearly every later round cut again, each cut lost the server's prompt cache from the first
+  changed item, and the next reply took 4 to 5 minutes. Cutting further means the model may have to repeat a call for a
+  result.
 - **Before a turn, if `auto_compact` is on (it is off by default: a summary is an extra model call that rewrites the
   history, so it is the user's choice; `/compact` does it on request),** and the next request would pass `compact_at`
   (0.75) of the budget, summarise the oldest turns with

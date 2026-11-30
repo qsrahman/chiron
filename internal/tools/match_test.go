@@ -68,3 +68,12 @@ func TestEditText(t *testing.T) {
 		})
 	}
 }
+
+// A model sent the same text twice over and over; the error has to say what to send instead.
+func TestAnEditThatChangesNothingSaysWhatToDo(t *testing.T) {
+	_, _, err := editText("one\n", "one", "one", false, "f")
+
+	if err == nil || !strings.Contains(err.Error(), "new_text") || !strings.Contains(err.Error(), "already reads") {
+		t.Errorf("error = %v", err)
+	}
+}

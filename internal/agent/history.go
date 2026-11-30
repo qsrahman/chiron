@@ -125,28 +125,33 @@ func (h *history) rewind() (string, bool) {
 }
 
 // save makes a finished turn the new history. The newest turn keeps everything, so a follow-up can refer to
-// what its tools found; in every earlier turn only the messages stay, because the final reply says what the
-// calls found and the reasoning, calls and outputs are the bulk of the history. Calls and outputs are dropped
-// together, so no call is left without its output. It returns the estimated size of what it dropped, which the last
-// request still carried.
+// what its tools found; every earlier turn loses its tool work (see dropEarlierWork). It returns the estimated size of
+// what it dropped, which the last request still carried.
 func (h *history) save(turn []item) (dropped int) {
+	h.items, dropped = dropEarlierWork(turn)
+	h.lastSaved = true
+	return dropped
+}
+
+// dropEarlierWork leaves only the messages in every turn before the newest, because the final reply says what the
+// calls found and the reasoning, calls and outputs are the bulk of the history. Calls and outputs are dropped
+// together, so no call is left without its output. It returns a new slice and the estimated size of what it dropped.
+func dropEarlierWork(turns []item) (kept []item, dropped int) {
 	newest := 0
-	for i, it := range turn {
+	for i, it := range turns {
 		if it.kind == kindUser {
 			newest = i
 		}
 	}
-	kept := make([]item, 0, len(turn))
-	for _, it := range turn[:newest] {
+	kept = make([]item, 0, len(turns))
+	for _, it := range turns[:newest] {
 		if isToolWork(it.kind) {
 			dropped += it.tokens()
 			continue
 		}
 		kept = append(kept, it)
 	}
-	h.items = append(kept, turn[newest:]...)
-	h.lastSaved = true
-	return dropped
+	return append(kept, turns[newest:]...), dropped
 }
 
 // params converts items to what the API takes.

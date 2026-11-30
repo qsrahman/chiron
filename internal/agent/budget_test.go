@@ -2,8 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/packages/param"
+	"github.com/openai/openai-go/v3/responses"
 
 	"github.com/qsrahman/chiron/internal/tools"
 )
@@ -80,7 +87,7 @@ func TestEarlierResultsAreShortenedWhenTheNextRequestWouldPassTheBudget(t *testi
 		sse(textDelta("done"), completed("done")),
 	)
 	a := newAgentWithTools(t, srv, bigTool(15000))
-	a.settings.MaxContextTokens = 6000 // two whole results are about 7,500 tokens
+	a.settings.MaxContextTokens = 7200 // two whole results are about 7,500 tokens
 
 	events := drain(t, a.Send(context.Background(), "go"))
 
@@ -108,6 +115,201 @@ func hasNotice(events []Event, part string) bool {
 		}
 	}
 	return false
+}
+
+// Changing an old result makes a server read the request again from there, so it must not happen every round.
+func TestAContextThatIsFullIsFreedWellBelowTheBudget(t *testing.T) {
+	a := New(openai.NewClient(option.WithAPIKey("k")), testSettings("m"), "", &tools.Registry{})
+	small := strings.Repeat("x", 4000) // about 1,000 tokens each
+	turn := &turnState{items: outputsItems(small, small, small, small, small, small, small, small)}
+	a.settings.MaxContextTokens = a.requestTokens(turn.items) - 100
+
+	if err := a.fit(turn, len(turn.items), 0, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	if used, most := a.requestTokens(turn.items), a.settings.MaxContextTokens*3/4; used > most {
+		t.Errorf("the next request is about %d tokens, want at most %d", used, most)
+	}
+	if last, _ := outputText(turn.items[7]); last != small {
+		t.Error("more was dropped than needed: the newest result must stay")
+	}
+}
+
+// The newest saved turn keeps its calls, which saving the next turn drops anyway. A long one must not make that next
+// turn fail for want of room.
+func TestAFullContextForgetsTheToolWorkOfEarlierTurnsFirst(t *testing.T) {
+	srv := newFakeServer(t,
+		sse(completedWith(functionCall("c1", "big", nameArgs{strings.Repeat("a", 20000)}))),
+		sse(textDelta("first done"), completed("first done")),
+		sse(completedWith(functionCall("c2", "big", nameArgs{strings.Repeat("b", 16000)}))),
+		sse(textDelta("second done"), completed("second done")),
+	)
+	a := newAgentWithTools(t, srv, bigTool(4000))
+	a.settings.MaxContextTokens = 8000 // either turn alone fits, both with their calls do not
+	drain(t, a.Send(context.Background(), "first"))
+
+	events := drain(t, a.Send(context.Background(), "second"))
+
+	if err, ok := lastEvent(events).(Error); ok {
+		t.Fatalf("the second turn failed: %v", err.Err)
+	}
+	outs := outputsOf(t, srv.request(t, 3))
+	if len(outs) != 1 || outs[0]["call_id"] != "c2" {
+		t.Fatalf("outputs sent = %v, want only that of c2", outs)
+	}
+	if out, _ := outs[0]["output"].(string); out != strings.Repeat("x", 4000) {
+		t.Errorf("the result of this turn is what the model reads next and must stay whole, got %.40q", out)
+	}
+	if !hasNotice(events, "earlier turns") {
+		t.Error("the user should be told")
+	}
+	if got := kinds(a.history.items); got != "user,assistant,user,function_call,function_call_output,assistant" {
+		t.Errorf("history = %s", got)
+	}
+}
+
+func TestForgettingEarlierToolWorkKeepsTheNewestResultsOfThisTurnProtected(t *testing.T) {
+	a := New(openai.NewClient(option.WithAPIKey("k")), testSettings("m"), "", &tools.Registry{})
+	call := func(id string, size int) item {
+		return item{kind: kindCall, callID: id, param: responses.ResponseInputItemParamOfFunctionCall(strings.Repeat("a", size), id, "big")}
+	}
+	text := strings.Repeat("x", 4000) // about 1,000 tokens
+	items := []item{
+		userItem("first"), call("old", 16000), callOutputItem("old", "ok"), assistantItem("done"),
+		userItem("second"), call("c1", 10), callOutputItem("c1", text),
+		call("c2", 10), callOutputItem("c2", text),
+	}
+	turn := &turnState{items: items}
+	sent := 7                          // the last response answered everything up to the output of c1
+	a.settings.MaxContextTokens = 1300 // without the output of c1 under it, but still over three quarters
+
+	if err := a.fit(turn, sent, 0, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := kinds(turn.items); got != "user,assistant,user,function_call,function_call_output,function_call,function_call_output" {
+		t.Fatalf("items = %s", got)
+	}
+	if out, _ := outputText(turn.items[6]); out != text {
+		t.Errorf("the newest result = %.40q, want it whole", out)
+	}
+	if turn.forgotten < 4000 {
+		t.Errorf("forgotten = %d tokens, want the size of the earlier calls and outputs", turn.forgotten)
+	}
+}
+
+// argumentsOf are the arguments of the call items, in order, as they would be sent.
+func argumentsOf(items []item) []string {
+	var out []string
+	for _, it := range items {
+		if f, ok := parse(it); ok && it.kind == kindCall {
+			out = append(out, f.Arguments)
+		}
+	}
+	return out
+}
+
+func callWith(id, name, arguments string) item {
+	return item{kind: kindCall, callID: id, param: responses.ResponseInputItemParamOfFunctionCall(arguments, id, name)}
+}
+
+func TestDropArgumentsLeavesOutLongValuesOldestFirst(t *testing.T) {
+	long := strings.Repeat("x", 4000)
+	write := `{"path":"a.go","content":"` + long + `"}`
+	shorter := `{"omitted_to_fit_context":"content (4000 characters)","path":"a.go"}`
+	// An item replayed from a server, with a field this program does not know.
+	raw := `{"type":"function_call","call_id":"a","name":"write_file","arguments":` + strconv.Quote(write) + `,"extra":{"kept":true}}`
+	items := []item{
+		{kind: kindCall, callID: "a", param: param.Override[responses.ResponseInputItemUnionParam](json.RawMessage(raw))},
+		callWith("b", "write_file", write),
+		callWith("c", "write_file", write),
+	}
+
+	freed := dropArguments(items, 2, 1)
+
+	if freed < 900 {
+		t.Errorf("freed %d tokens, want about 1,000", freed)
+	}
+	got := argumentsOf(items)
+	if got[0] != shorter {
+		t.Errorf("arguments = %.100s, want %s", got[0], shorter)
+	}
+	if got[1] != write || got[2] != write {
+		t.Error("only the oldest call was needed")
+	}
+	sent, _ := json.Marshal(items[0].param)
+	if !strings.Contains(string(sent), `"extra":{"kept":true}`) || !strings.Contains(string(sent), `"call_id":"a"`) {
+		t.Errorf("the rest of the item changed: %.300s", sent)
+	}
+
+	dropArguments(items, 2, 1_000_000)
+
+	got = argumentsOf(items)
+	if got[0] != shorter {
+		t.Errorf("a second pass changed what was left: %.100s", got[0])
+	}
+	if got[1] != shorter || got[2] != write {
+		t.Error("calls before the limit change, those past it do not")
+	}
+}
+
+func TestDropArgumentsKeepsWhatIsShortAndTheTodoList(t *testing.T) {
+	short := `{"path":"a.go","old_text":"one","new_text":"two"}`
+	todo := `{"todos":[{"content":"` + strings.Repeat("s", 2000) + `","status":"pending"}]}`
+	notJSON := strings.Repeat("{", 2000)
+	items := []item{callWith("a", "edit_file", short), callWith("b", "todo", todo), callWith("c", "shell", notJSON)}
+
+	dropArguments(items, 3, 1_000_000)
+
+	got := argumentsOf(items)
+	if got[0] != short || got[1] != todo {
+		t.Errorf("arguments = %.80q and %.80q, want them unchanged", got[0], got[1])
+	}
+	if want := `{"omitted_to_fit_context":"arguments (2000 characters)"}`; got[2] != want {
+		t.Errorf("arguments = %.80q, want %s", got[2], want)
+	}
+}
+
+func TestLongArgumentsOfEarlierRoundsMakeRoomInALongTurn(t *testing.T) {
+	long := strings.Repeat("a", 12000) // about 3,000 tokens
+	srv := newFakeServer(t,
+		sse(completedWith(functionCall("c1", "big", nameArgs{long}))),
+		sse(completedWith(functionCall("c2", "big", nameArgs{long}))),
+		sse(textDelta("done"), completed("done")),
+	)
+	a := newAgentWithTools(t, srv, bigTool(10))
+	a.settings.MaxContextTokens = 4000 // one such call fits, two do not, and one is over three quarters of it
+
+	events := drain(t, a.Send(context.Background(), "go"))
+
+	if err, ok := lastEvent(events).(Error); ok {
+		t.Fatalf("the turn failed: %v", err.Err)
+	}
+	sent, _ := json.Marshal(srv.request(t, 2)["input"])
+	if !strings.Contains(string(sent), "omitted_to_fit_context") {
+		t.Error("the arguments of the earlier call should have been left out")
+	}
+	got := argumentsOf(a.history.items)
+	if len(got) != 2 || strings.Contains(got[0], long) || !strings.Contains(got[1], long) {
+		t.Errorf("want only the newest call whole, got %d calls", len(got))
+	}
+	if !hasNotice(events, "arguments of older tool calls") {
+		t.Error("the user should be told")
+	}
+}
+
+func TestATurnThatCannotFitIsKeptWithoutItsLongArguments(t *testing.T) {
+	srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "big", nameArgs{strings.Repeat("a", 12000)}))...)
+	a := newAgentWithTools(t, srv, bigTool(10))
+	a.settings.MaxContextTokens = 600
+
+	drain(t, a.Send(context.Background(), "go"))
+
+	got := argumentsOf(a.history.items)
+	if len(got) != 1 || !strings.Contains(got[0], omittedArgument) {
+		t.Errorf("the kept call still carries its arguments: %d calls", len(got))
+	}
 }
 
 func TestNothingIsShortenedUnderTheBudget(t *testing.T) {

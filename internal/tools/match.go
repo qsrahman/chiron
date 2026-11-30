@@ -30,7 +30,8 @@ func editText(text, old, new string, all bool, path string) (string, int, error)
 	case old == "":
 		return "", 0, errors.New("old_text must not be empty; to create a file, use write_file")
 	case old == new:
-		return "", 0, errors.New("no change: old_text and new_text are the same")
+		return "", 0, errors.New("no change: old_text and new_text are the same. Put the text as it should read in new_text; " +
+			"if the file already reads that way, this edit is done")
 	}
 	crlf := strings.Count(text, "\r\n")*2 > strings.Count(text, "\n")
 	text = strings.ReplaceAll(text, "\r\n", "\n")

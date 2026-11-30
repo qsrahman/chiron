@@ -240,30 +240,34 @@ func (m *Model) failureLines(e entry, width int) []string {
 // commandStatus is how the result of a shell command that ran and failed begins (see the shell tool).
 var commandStatus = regexp.MustCompile(`^(exit \d+$|killed by signal:|stopped:)`)
 
-// commandCause is the line of a failed command that most likely says why: the last one with a word or number in it
-// that it wrote to stderr, or to stdout if there is nothing else. A line without one, such as a compiler's caret or
-// the "+" under a finding of git diff --check, explains nothing by itself, and neither do the FAIL lines that close
-// the output of go test. The first line only says how it ended. It is "" for a call that never ran, and for a command
-// that wrote nothing of use.
+// commandCause is the line of a failed command that most likely says why. The output of go test ends with whatever
+// came last, such as a package that passed or a stack trace, so a line naming a failed test wins, the last of them.
+// Otherwise it is the last line with a word or number in it that the command wrote to stderr, or to stdout if there is
+// nothing else: a compiler's caret or the "+" under a finding of git diff --check explains nothing by itself, and
+// neither do the lines Go ends with, such as FAIL and "too many errors". The first line only says how it ended. It is
+// "" for a call that never ran, and for a command that wrote nothing of use.
 func commandCause(lines []string) string {
 	if !commandStatus.MatchString(lines[0]) {
 		return ""
 	}
-	var stdout, stderr string
+	var stdout, stderr, failedTest string
 	last := &stdout
 	for _, line := range lines[1:] {
 		switch line = strings.TrimSpace(line); {
+		case strings.HasPrefix(line, "--- FAIL: "):
+			failedTest = line
 		case line == "[stdout]":
 			last = &stdout
 		case line == "[stderr]":
 			last = &stderr
-		case !strings.ContainsFunc(line, isWordRune), line == "FAIL", strings.HasPrefix(line, "FAIL\t"): // go test's verdict
+		case !strings.ContainsFunc(line, isWordRune): // a caret, or the "+" of a diff
+		case line == "FAIL", strings.HasPrefix(line, "FAIL\t"), strings.HasSuffix(line, ": too many errors"): // Go's last words
 		case strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]"): // a note of the tool's
 		default:
 			*last = strings.ReplaceAll(line, "\t", " ")
 		}
 	}
-	return cmp.Or(stderr, stdout)
+	return cmp.Or(failedTest, stderr, stdout)
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }

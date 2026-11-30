@@ -22,9 +22,10 @@ const streamRetries = 2
 // first retry, twice as long before the second.
 const defaultBusyDelay = 2 * time.Second
 
-// defaultIdleTimeout is how long a response stream may stay silent before the request is abandoned. It is
-// generous because reasoning models can think for a while between events.
-const defaultIdleTimeout = 2 * time.Minute
+// defaultIdleTimeout is how long a response stream may stay silent before the request is abandoned. It has to be long:
+// a local server may send nothing while it reads the prompt (minutes for a long one, when its cache is lost) or while
+// it writes a tool call, which Ollama sends only once it is whole. The user can cancel a request sooner.
+const defaultIdleTimeout = 10 * time.Minute
 
 // errStreamIdle is the cancellation cause used when the idle timeout fires.
 var errStreamIdle = errors.New("model stopped sending data")

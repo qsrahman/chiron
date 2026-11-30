@@ -77,8 +77,9 @@ text from a redraw, no leftover stand-in character, no banner.
   - The history changes only through `history.save`; a turn in progress works on a copy.
   - The instructions do not change within a turn except for the loop notice: a server's prompt cache holds only while
     the start of a request stays the same. Do not put anything that changes per round into them.
-  - The calls of a reply cut off by the output limit are never run (`cutoff.go`). Their items are the one place a
-    response item is changed before it is sent back: empty arguments, and no trailing reasoning.
+  - The calls of a reply cut off by the output limit are never run (`cutoff.go`). Their items are one of two places a
+    response item is changed before it is sent back: empty arguments, and no trailing reasoning. The other is a full
+    context (`dropArguments` in `budget.go`): older calls lose their long arguments.
   - Every function call has its output before anything is sent or saved (`answerOpenCalls`).
   - A turn is saved whole (with its reply or a closing note) or not at all. After at least one completed round, a
     cancel, failure or guard keeps the turn with a note, because tools may have had effects; a failure in

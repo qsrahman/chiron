@@ -19,6 +19,9 @@ type turnState struct {
 	refused bool // the server refused a request as too long, and we shortened it once
 	cut     int  // replies in a row that the output limit cut off while they called tools
 	guard   loopGuard
+	// forgotten is the estimated size of the earlier turns' tool work that this turn dropped to fit the budget, since the
+	// last response; the server's count of that request still includes it.
+	forgotten int
 }
 
 // run executes a turn: ask the model, run the tool calls it makes, and repeat until it answers without calling
@@ -93,6 +96,7 @@ func (a *Agent) round(ctx context.Context, t *turnState, events chan<- Event) (o
 	events <- Usage{InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}
 	if response.Usage.InputTokens > 0 {
 		a.lastInput, a.pruned = response.Usage.InputTokens, 0
+		t.forgotten = 0
 	}
 
 	calls := functionCalls(response.Output)
@@ -145,7 +149,7 @@ func (a *Agent) finish(t *turnState, response *responses.Response, problem strin
 	cutOff := response.Status == responses.ResponseStatusIncomplete
 	switch {
 	case text != "" && (problem == "" || cutOff):
-		a.pruned = a.history.save(append(t.items, assistantItem(text)))
+		a.pruned = t.forgotten + a.history.save(append(t.items, assistantItem(text)))
 	case problem != "" && t.rounds > 0:
 		a.keepStopped(t, problem)
 	}
@@ -164,7 +168,7 @@ func (a *Agent) keepStopped(t *turnState, reason string) {
 // save keeps the turn closed with an assistant note, with every call answered.
 func (a *Agent) save(t *turnState, note string) {
 	items := answerOpenCalls(t.items)
-	a.pruned = a.history.save(append(items, assistantItem("["+note+"]")))
+	a.pruned = t.forgotten + a.history.save(append(items, assistantItem("["+note+"]")))
 }
 
 // shrink makes the turn's request shorter after the server refused it as too long, and reports whether it did, so

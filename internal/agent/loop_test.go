@@ -540,6 +540,16 @@ func TestCancelWhileToolRunsKeepsTheTurnAndAnswersTheCall(t *testing.T) {
 	}
 }
 
+// A local server such as Ollama sends nothing while it reads a long prompt or writes a tool call, so healthy requests
+// are silent for several minutes.
+func TestTheIdleTimeoutAllowsForALocalModel(t *testing.T) {
+	a := New(openai.NewClient(option.WithAPIKey("k")), testSettings("m"), "", &tools.Registry{})
+
+	if a.idleTimeout < 10*time.Minute {
+		t.Errorf("idle timeout = %v, want at least 10m", a.idleTimeout)
+	}
+}
+
 func TestSilentStreamIsAbandoned(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
