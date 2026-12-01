@@ -4,6 +4,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-01
+
 ### Added
 
 - Each release has binaries for Linux and macOS (amd64 and arm64) with checksums, built when its tag is pushed.
