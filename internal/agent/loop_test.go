@@ -583,8 +583,8 @@ func TestSilentStreamIsAbandoned(t *testing.T) {
 	if len(retries(events)) != 0 {
 		t.Error("a stalled stream is not retried: it would only stall again")
 	}
-	if len(a.history.items) != 0 {
-		t.Error("history must not change when the stream stalls in the first round")
+	if note := lastNote(a); !strings.HasPrefix(note, "partial") || !strings.Contains(note, "the model stopped sending data") {
+		t.Errorf("the text that was shown should be kept with the reason: %q", note)
 	}
 }
 

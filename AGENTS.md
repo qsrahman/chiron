@@ -26,7 +26,12 @@ go test -race ./...   # required whenever concurrency code changes
 ```
 
 Build, vet and test must pass before a commit. CI (`.github/workflows/ci.yml`) runs them with the race detector on
-Linux and macOS, plus `gofmt`, `go mod tidy -diff` and `govulncheck`.
+Linux and macOS, plus `gofmt`, `go mod tidy -diff`, `staticcheck` and `govulncheck`. To run the linter as CI does
+(its version is pinned in the workflow, and is raised by hand):
+
+```bash
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags=integration ./...
+```
 
 Fuzz tests (`fuzz_test.go` in a package) run their seed inputs as part of `go test`. To search for new inputs, run one
 target at a time; a failing input is written to the package's `testdata/fuzz/`, and is committed with its fix:
@@ -82,9 +87,10 @@ text from a redraw, no leftover stand-in character, no banner.
     response item is changed before it is sent back: empty arguments, and no trailing reasoning. The other is a full
     context (`dropArguments` in `budget.go`): older calls lose their long arguments.
   - Every function call has its output before anything is sent or saved (`answerOpenCalls`).
-  - A turn is saved whole (with its reply or a closing note) or not at all. After at least one completed round, a
-    cancel, failure or guard keeps the turn with a note, because tools may have had effects; a failure in
-    the first round saves nothing.
+  - A turn is saved whole (with its reply or a closing note) or not at all. After at least one completed round, or
+    once text of a reply is on the screen (`turnState.shown`), a cancel, failure or guard keeps the turn with that text
+    and a note, because tools may have had effects and the user has read the text. A failure before both saves
+    nothing.
   - The newest turn keeps its reasoning, calls and outputs; earlier turns keep only their messages, and calls and
     outputs are dropped together.
   - The note the model reads names the kind of failure (`reasonOf`) and never repeats text a server wrote.
@@ -114,9 +120,12 @@ text from a redraw, no leftover stand-in character, no banner.
   `Hub.Reconnect` is for the commands and must only run between turns.
 - **The conversation outside a turn.** The size in the bottom row and the todo panel are the agent's, shown from copies in
   the `Model`. Every path that changes the conversation other than a turn (`/reset`, `/undo`, `/retry`, `/model`, a
-  resumed session, a summary) ends with `conversationChanged`, which takes both in again.
+  resumed session, a summary) ends with `conversationChanged`, which takes both in again. In the agent such a path calls
+  `requestChanged`, which drops the server's token count, or `conversationReplaced` when the conversation is another one.
 - **Queue and cards.** Prompts typed during a turn wait in `Model.queue` (`queue.go`) and start in
-  `nextQueued` when the turn closes; startTurn must never touch the input, so a draft survives. Cards are selected
+  `nextQueued` when the turn closes; startTurn must never touch the input, so a draft survives. Work that changes the
+  conversation in the background goes through `Model.follow` with a channel of agent events, as a turn and `/compact`
+  do: while `Model.events` is set nothing else may use what that work changes. Cards are selected
   with `Model.card` (`cards.go`); anything that rewrites `entries` must keep `card` valid (`/clear` resets it).
 - **Approvals.** Every call to a tool whose `ReadOnly()` is false goes through `Agent.approve` (`approve.go`)
   unless `Settings.AutoApprove` or a session grant covers it. A tool may implement `tools.Describer` (summary,
@@ -163,11 +172,13 @@ text from a redraw, no leftover stand-in character, no banner.
   `Compact`. A new event type needs a case in `traceLog.event` (a test reads `events.go` and fails without one); a new
   method of `tui.Agent` that changes the conversation by calling the model needs an override. Records are the fields of
   `traceRecord`, never an event marshalled as it is. A log failure becomes one notice and never ends a run.
+  Durations are measured there from the events; a call's clock starts again when its approval is answered.
 - **`agent.Send` contract:** the caller must read the returned channel until it closes (the last event is `Done`
-  or `Error`); cancel the context to stop early. History changes only when a turn succeeds.
+  or `Error`); cancel the context to stop early. A turn that does not succeed changes the history only if it has tool
+  work or shown text to keep.
 - **TUI conventions.** Bubble Tea copies the model on every `Update`, so keep it a plain value: no
   `strings.Builder` or mutex fields. Anything slow or blocking (reading agent events) runs in a `tea.Cmd` and
-  returns a message. The TUI depends on the small `tui.Sender` interface, not on `*agent.Agent`, so tests drive
+  returns a message. The TUI depends on the `tui.Agent` interface, not on `*agent.Agent`, so tests drive
   it with a fake and synthetic messages (see `internal/tui/model_test.go`). Bubble Tea v2 APIs: `View()`
   returns `tea.View`, keys are `tea.KeyPressMsg`.
 - **Use what Bubble Tea gives, before writing it.** The `View` carries more than the screen: `WindowTitle`,

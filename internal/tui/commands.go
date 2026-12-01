@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/qsrahman/chiron/internal/agent"
 	"github.com/qsrahman/chiron/internal/config"
 )
 
@@ -307,12 +308,20 @@ func (m *Model) serversCommand(string) (tea.Cmd, error) {
 		m.say("No MCP servers are configured")
 		return nil, nil
 	}
+	m.sayServers(m.info.Servers.List())
+	return nil, nil
+}
+
+// sayServers shows one row for each server: its name and how it is doing.
+func (m *Model) sayServers(servers []ServerInfo) {
+	if len(servers) == 0 {
+		return
+	}
 	var rows [][2]string
-	for _, s := range m.info.Servers.List() {
+	for _, s := range servers {
 		rows = append(rows, [2]string{s.Name, s.Describe()})
 	}
 	m.sayTable(rows)
-	return nil, nil
 }
 
 // Describe is one line about a server: how it is doing, what it offers and what that costs.
@@ -396,21 +405,28 @@ func (m *Model) configCommand(string) (tea.Cmd, error) {
 	return nil, nil
 }
 
-// compactCommand summarizes the oldest turns. The model answers in the background; prompts typed meanwhile wait, as
-// they do while the servers start.
+// compactCommand summarizes the oldest turns. It runs as a turn does: in the background, with prompts typed meanwhile
+// waiting, and Ctrl-C to cancel it. The agent bounds a request that gets no answer.
 func (m *Model) compactCommand(focus string) (tea.Cmd, error) {
 	if !m.agent.HasConversation() {
 		m.say("Nothing to summarize yet")
 		return nil, nil
 	}
-	m.starting, m.startLabel = true, "summarizing…"
+	ctx, cancel := context.WithCancel(context.Background())
+	events := make(chan agent.Event)
 	a := m.agent
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
+	go func() {
+		defer close(events)
 		c, err := a.Compact(ctx, focus)
-		return compactedMsg{c, err}
-	}, nil
+		if err != nil {
+			events <- agent.Error{Err: err}
+			return
+		}
+		events <- agent.Notice{Text: c.String()}
+		events <- agent.Done{}
+	}()
+	m.compacting = true
+	return m.follow(events, cancel), nil
 }
 
 func (m *Model) sessionsCommand(arg string) (tea.Cmd, error) {

@@ -11,7 +11,7 @@ import (
 )
 
 var sampleStartup = Startup{
-	Servers: [][2]string{{"docs", "connected, 2 tools"}, {"toolbox", "failed: did not start within 10s"}},
+	Servers: []ServerInfo{{Name: "docs", Tools: 2, Tokens: 90}, {Name: "toolbox", Err: "did not start within 10s"}},
 	Notes:   []string{"docs: the tool \"x\" is left out"},
 	Status:  "mcp 1/2",
 }
@@ -56,7 +56,7 @@ func TestWhenStartupEndsItIsReportedAndTheWaitingPromptGoes(t *testing.T) {
 		t.Fatalf("starting %v, sent %v: the queued prompt should go now", m.starting, a.texts)
 	}
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"docs", "connected, 2 tools", "toolbox", "failed: did not start within 10s", "the tool \"x\" is left out", "mcp 1/2"} {
+	for _, want := range []string{"docs", "connected · 2 tools", "toolbox", "failed: did not start within 10s", "the tool \"x\" is left out", "mcp 1/2"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the screen is missing %q:\n%s", want, screen)
 		}

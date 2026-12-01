@@ -159,7 +159,7 @@ func (a *Agent) compact(ctx context.Context, focus string) (Compaction, error) {
 		}
 	}
 	a.history.compact(cut, summary)
-	a.lastInput = 0
+	a.requestChanged()
 	return Compaction{Turns: turns, Before: before, After: tools.EstimateText(summary)}, nil
 }
 
@@ -187,9 +187,15 @@ func (a *Agent) summarize(ctx context.Context, previous string, items []item, fo
 	if a.settings.ReasoningEffort != "" {
 		p.Reasoning = shared.ReasoningParam{Effort: shared.ReasoningEffortLow}
 	}
-	response, err := a.client.Responses.New(ctx, p)
-	if err != nil {
-		return "", fmt.Errorf("asking for a summary: %w", err)
+	// The answer comes whole, not streamed, so it gets as long as a stream may stay silent.
+	request, stop := context.WithTimeout(ctx, a.idleTimeout)
+	defer stop()
+	response, err := a.client.Responses.New(request, p)
+	switch {
+	case err != nil && ctx.Err() == nil && request.Err() != nil:
+		return "", fmt.Errorf("no summary after %s", a.idleTimeout)
+	case err != nil:
+		return "", fmt.Errorf("asking for a summary: %w", describeError(err))
 	}
 	if problem := responseProblem(response); problem != "" {
 		return "", errors.New(problem)

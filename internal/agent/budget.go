@@ -202,11 +202,8 @@ func (a *Agent) fit(t *turnState, sent int, serverInput int64, notice func(strin
 	if used <= budget {
 		return nil
 	}
-	if kept, freed := dropEarlierWork(t.items); len(kept) < len(t.items) {
-		sent -= len(t.items) - len(kept)
-		t.items, t.forgotten = kept, t.forgotten+freed
-		a.fixTodoNotes(t.items)
-		notice("Context full: tool calls and results of earlier turns dropped")
+	if dropped, freed := a.forgetEarlierWork(t, notice); dropped > 0 {
+		sent -= dropped
 		used -= freed
 	}
 	if used <= budget {
@@ -235,4 +232,18 @@ func (a *Agent) fit(t *turnState, sent int, serverInput int64, notice func(strin
 	dropOutputs(t.items, len(t.items), used, true)
 	dropArguments(t.items, len(t.items), used)
 	return fmt.Errorf("this turn grew past the context budget (about %d of %d tokens); ask for less, or raise max_context_tokens", used, budget)
+}
+
+// forgetEarlierWork drops the tool work of the turns before this one from the turn's request, and reports how many
+// items went and their estimated size.
+func (a *Agent) forgetEarlierWork(t *turnState, notice func(string)) (dropped, freed int) {
+	kept, freed := dropEarlierWork(t.items)
+	dropped = len(t.items) - len(kept)
+	if dropped == 0 {
+		return 0, 0
+	}
+	t.items, t.forgotten = kept, t.forgotten+freed
+	a.fixTodoNotes(t.items)
+	notice("Context full: tool calls and results of earlier turns dropped")
+	return dropped, freed
 }

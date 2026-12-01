@@ -18,6 +18,7 @@ import (
 	"github.com/qsrahman/chiron/internal/agent"
 	"github.com/qsrahman/chiron/internal/config"
 	"github.com/qsrahman/chiron/internal/tools"
+	"github.com/qsrahman/chiron/internal/tui"
 )
 
 // The test binary doubles as a stdio MCP server when this variable says so.
@@ -242,14 +243,14 @@ func TestReconnectGivesTheAgentTheToolsOfAServerThatJoined(t *testing.T) {
 	c := &mcpControl{ctx: context.Background(), hub: hub, agent: a, workDir: t.TempDir()}
 
 	first := c.connect()
-	if first.Status != "mcp 0/1" || !strings.Contains(first.Servers[0][1], "failed") || a.ToolList().Ask != nil || len(a.ToolList().Free) != 0 {
+	if first.Status != "mcp 0/1" || first.Servers[0].Err == "" || a.ToolList().Ask != nil || len(a.ToolList().Free) != 0 {
 		t.Fatalf("first = %+v, tools %+v: the server should have failed", first, a.ToolList())
 	}
 
 	t.Setenv(needed, "1") // the cause is fixed
 	second := c.Reconnect("")
 
-	if second.Status != "mcp 1/1" || !strings.HasPrefix(second.Servers[0][1], "connected · 1 tool") {
+	if second.Status != "mcp 1/1" || !strings.HasPrefix(second.Servers[0].Describe(), "connected · 1 tool") {
 		t.Errorf("second = %+v", second)
 	}
 	if list := a.ToolList(); len(list.Ask) != 1 || list.Ask[0] != "late__echo" || len(list.Free) != 1 || list.Free[0] != "todo" {
@@ -264,5 +265,18 @@ func TestReconnectGivesTheAgentTheToolsOfAServerThatJoined(t *testing.T) {
 	}
 	if infos := c.List(); len(infos) != 1 || infos[0].Name != "late" || infos[0].Tools != 1 || infos[0].Err != "" || infos[0].LogPath == "" {
 		t.Errorf("List = %+v", infos)
+	}
+}
+
+func TestReportMCPNamesTheServersThatDidNotStart(t *testing.T) {
+	var out bytes.Buffer
+	reportMCP(tui.Startup{
+		Servers: []tui.ServerInfo{{Name: "docs", Tools: 2}, {Name: "web", Err: "did not start within 10s"}},
+		Notes:   []string{"one note"},
+	}, &out)
+
+	want := "mcp web: failed: did not start within 10s\nmcp: one note\n"
+	if out.String() != want {
+		t.Errorf("reported %q, want %q", out.String(), want)
 	}
 }

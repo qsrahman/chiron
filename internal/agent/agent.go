@@ -57,8 +57,8 @@ func New(client openai.Client, settings Settings, instructions string, registry 
 // Send starts a turn for the user's text and streams events on the returned channel.
 //
 // The channel is closed after a final Done or Error event. The caller must read it until it is closed; cancel
-// ctx to stop a turn early. A turn that fails before any tool ran leaves the history as it was, so it can
-// simply be retried; one that stopped after tool work is kept with a note (see turn.go).
+// ctx to stop a turn early. A turn that stopped after tool work, or after text of a reply was sent, is kept with a
+// note; any other leaves the history as it was, so it can simply be retried (see turn.go).
 func (a *Agent) Send(ctx context.Context, text string) <-chan Event {
 	events := make(chan Event)
 	go func() {

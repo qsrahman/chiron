@@ -124,13 +124,14 @@ func (a *Agent) input(items []item) []responses.ResponseInputItemUnionParam {
 
 // respond makes one request and returns the model's final response, whatever its status; the caller judges
 // it with responseProblem. Text is sent as events before the status is looked at, so a partial reply is never
-// hidden. A request whose stream breaks, or whose server reports a fault that passes (after a pause), is sent again
-// up to streamRetries times, with a Retry event each time. A failure that says the request was too long is returned
-// as an error, for the caller to shorten it.
-func (a *Agent) respond(ctx context.Context, items []item, events chan<- Event) (*responses.Response, error) {
+// hidden; shown holds what the last attempt sent. A request whose stream breaks, or whose server reports a fault that
+// passes (after a pause), is sent again up to streamRetries times, with a Retry event each time. A failure that says
+// the request was too long is returned as an error, for the caller to shorten it.
+func (a *Agent) respond(ctx context.Context, items []item, shown *strings.Builder, events chan<- Event) (*responses.Response, error) {
 	p := a.request(items)
 	for attempt := 1; ; attempt++ {
-		response, err := a.streamOnce(ctx, p, events)
+		shown.Reset()
+		response, err := a.streamOnce(ctx, p, shown, events)
 		if err == nil {
 			if fault := retryableFault(response); fault != nil {
 				response, err = nil, fault
@@ -141,6 +142,7 @@ func (a *Agent) respond(ctx context.Context, items []item, events chan<- Event) 
 			return response, err
 		}
 		events <- Retry{Reason: fmt.Sprintf("%s; trying again (%d of %d)", reason, attempt, streamRetries)}
+		shown.Reset() // a Retry takes it off the screen
 		if busy {
 			select {
 			case <-ctx.Done():
@@ -153,7 +155,7 @@ func (a *Agent) respond(ctx context.Context, items []item, events chan<- Event) 
 
 // streamOnce streams one request. It returns a *streamCut if the stream stopped without a final response and
 // without saying why, and a *streamFault if the server reported an error inside it.
-func (a *Agent) streamOnce(parent context.Context, p responses.ResponseNewParams, events chan<- Event) (*responses.Response, error) {
+func (a *Agent) streamOnce(parent context.Context, p responses.ResponseNewParams, shown *strings.Builder, events chan<- Event) (*responses.Response, error) {
 	// Abandon the request if the stream goes silent. The timer restarts on every event.
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
@@ -175,6 +177,7 @@ func (a *Agent) streamOnce(parent context.Context, p responses.ResponseNewParams
 		event := stream.Current()
 		switch event.Type {
 		case "response.output_text.delta":
+			shown.WriteString(event.Delta)
 			events <- TextDelta{Text: event.Delta}
 		case "response.output_item.done":
 			done = append(done, event.AsResponseOutputItemDone().Item)

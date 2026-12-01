@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -399,5 +400,95 @@ func TestTheServersCountCorrectsTheEstimate(t *testing.T) {
 	}
 	if !hasNotice(events, "this round's tool results shortened") {
 		t.Error("the user should be told")
+	}
+}
+
+// afterALargeTurn is an agent whose newest saved turn carries a long call, followed by the given replies to the next
+// prompts.
+func afterALargeTurn(t *testing.T, before []reply, then ...reply) (*Agent, *fakeServer) {
+	t.Helper()
+	large := []reply{
+		{body: sse(completedWith(functionCall("c1", "big", nameArgs{strings.Repeat("a", 40000)})))},
+		{body: sse(textDelta("first done"), completed("first done"))},
+	}
+	srv := newScriptedServer(t, slices.Concat(before, large, then)...)
+	a := newAgentWithTools(t, srv, bigTool(10))
+	for range len(before) + 1 {
+		if err := lastErrorOrNil(drain(t, a.Send(context.Background(), "earlier"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a, srv
+}
+
+func sentJSON(t *testing.T, srv *fakeServer, n int) string {
+	t.Helper()
+	data, err := json.Marshal(srv.request(t, n)["input"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// One saved turn cannot be summarized, so without this every later prompt would be refused, until /undo or /reset.
+func TestARefusalAfterALargeTurnDropsItsToolWork(t *testing.T) {
+	over := apiError(400, "context_length_exceeded", "too long")
+	a, srv := afterALargeTurn(t, nil, over, reply{body: sse(textDelta("ok"), completed("ok"))})
+
+	events := drain(t, a.Send(context.Background(), "second"))
+
+	if _, ok := lastEvent(events).(Done); !ok {
+		t.Fatalf("last event = %#v", lastEvent(events))
+	}
+	if got := sentJSON(t, srv, 3); strings.Contains(got, "function_call") || !strings.Contains(got, "first done") || !strings.Contains(got, "second") {
+		t.Errorf("the second try should hold the messages and no tool work: %.300s", got)
+	}
+	if srv.requestCount() != 4 {
+		t.Errorf("requests = %d, want 4: nothing could be summarized, so none asked for it", srv.requestCount())
+	}
+	if !hasNotice(events, "earlier turns dropped") || hasNotice(events, "Summarizing") {
+		t.Errorf("notices = %q", notices(events))
+	}
+	if got := kinds(a.history.items); got != "user,assistant,user,assistant" {
+		t.Errorf("history = %s", got)
+	}
+}
+
+// A summary keeps the newest turn whole, so it alone does not make room when that turn is the large one.
+func TestARefusalSummarizesAndDropsTheToolWorkOfTheNewestTurn(t *testing.T) {
+	long := strings.Repeat("words ", 2000)
+	over := apiError(400, "context_length_exceeded", "too long")
+	older := []reply{{body: sse(textDelta(long), completed(long))}}
+	a, srv := afterALargeTurn(t, older, over, summaryReply(goodSummary), reply{body: sse(textDelta("ok"), completed("ok"))})
+	a.settings.MaxContextTokens = 2000 // so that the summary keeps only the newest turn
+
+	events := drain(t, a.Send(context.Background(), "third"))
+
+	if _, ok := lastEvent(events).(Done); !ok {
+		t.Fatalf("last event = %#v", lastEvent(events))
+	}
+	got := sentJSON(t, srv, 5)
+	if strings.Contains(got, "function_call") || !strings.Contains(got, "conversation_summary") {
+		t.Errorf("the second try should hold the summary and no tool work: %.300s", got)
+	}
+	if !hasNotice(events, "Summarized") || !hasNotice(events, "earlier turns dropped") {
+		t.Errorf("notices = %q", notices(events))
+	}
+}
+
+func TestARefusalStillDropsToolWorkWhenTheSummaryFails(t *testing.T) {
+	long := strings.Repeat("words ", 2000)
+	over := apiError(400, "context_length_exceeded", "too long")
+	older := []reply{{body: sse(textDelta(long), completed(long))}}
+	a, srv := afterALargeTurn(t, older, over, apiError(400, "invalid_request", "no summaries here"), reply{body: sse(textDelta("ok"), completed("ok"))})
+	a.settings.MaxContextTokens = 2000
+
+	events := drain(t, a.Send(context.Background(), "third"))
+
+	if _, ok := lastEvent(events).(Done); !ok {
+		t.Fatalf("last event = %#v", lastEvent(events))
+	}
+	if got := sentJSON(t, srv, 5); strings.Contains(got, "function_call") || strings.Contains(got, "conversation_summary") {
+		t.Errorf("the second try = %.300s", got)
 	}
 }

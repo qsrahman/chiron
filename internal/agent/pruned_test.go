@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/qsrahman/chiron/internal/session"
+	"github.com/qsrahman/chiron/internal/tools"
 )
 
 // counted is a final answer for which the server counted input tokens.
@@ -60,5 +63,42 @@ func TestANewCountStartsWithNothingDropped(t *testing.T) {
 
 	if got := a.ContextEstimate(); got.LastInput != 300 || got.Pruned != 0 {
 		t.Errorf("last input %d, pruned %d; want 300 and 0", got.LastInput, got.Pruned)
+	}
+}
+
+func TestEveryChangeOutsideATurnDropsTheServersCount(t *testing.T) {
+	for name, change := range map[string]func(*Agent) error{
+		"reset":     func(a *Agent) error { a.Reset(); return nil },
+		"resume":    func(a *Agent) error { return a.Resume(session.File{ID: "x"}, "") },
+		"undo":      func(a *Agent) error { a.Undo(); return nil },
+		"rewind":    func(a *Agent) error { a.Rewind(); return nil },
+		"model":     func(a *Agent) error { a.SetModel("other"); return nil },
+		"tools":     func(a *Agent) error { a.SetTools(&tools.Registry{}, ""); return nil },
+		"a summary": func(a *Agent) error { _, err := a.Compact(context.Background(), ""); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := reply{body: sse(counted("ok", 300))}
+			srv := newScriptedServer(t, answer, answer, summaryReply(goodSummary))
+			a := newTestAgent(srv)
+			a.settings.MaxContextTokens = 400 // so that there is something to summarize
+			for range 2 {
+				drain(t, a.Send(context.Background(), strings.Repeat("words ", 100)))
+			}
+			if a.ContextEstimate().LastInput == 0 {
+				t.Fatal("no count to drop")
+			}
+			a.summaryFailures = 1
+
+			if err := change(a); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := a.ContextEstimate().LastInput; got != 0 {
+				t.Errorf("the count is still %d", got)
+			}
+			if replaced := name == "reset" || name == "resume"; replaced && a.summaryFailures != 0 {
+				t.Errorf("failed summaries of the conversation before are still counted: %d", a.summaryFailures)
+			}
+		})
 	}
 }

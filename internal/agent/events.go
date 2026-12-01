@@ -55,6 +55,13 @@ type ApprovalRequested struct {
 	Reply    chan<- Decision
 }
 
+// ApprovalAnswered reports the answer to an ApprovalRequested, for whoever records what a turn did; a front-end that
+// asked the user has nothing to do. A request that was cancelled has no answer.
+type ApprovalAnswered struct {
+	CallID   string
+	Decision Decision
+}
+
 // Usage reports the token counts of one model response. Input plus output is roughly the size of the
 // conversation the next request will start from.
 type Usage struct{ InputTokens, OutputTokens int64 }
@@ -74,13 +81,15 @@ type Notice struct{ Text string }
 type Done struct{}
 
 // Error marks a failed or cancelled turn; it is the last event of an unsuccessful Send.
-// A turn that failed before any tool ran leaves the history as it was; one that stopped after tool work is kept.
+// A turn that stopped after tool work, or after text of a reply was sent, is kept with a note; any other leaves the
+// history as it was.
 type Error struct{ Err error }
 
 func (TextDelta) isEvent()         {}
 func (ToolStarted) isEvent()       {}
 func (ToolFinished) isEvent()      {}
 func (ApprovalRequested) isEvent() {}
+func (ApprovalAnswered) isEvent()  {}
 func (Usage) isEvent()             {}
 func (TodoUpdated) isEvent()       {}
 func (Retry) isEvent()             {}

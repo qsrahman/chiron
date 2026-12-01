@@ -86,7 +86,7 @@ func TestRetryClearsTheStreamedTextAndShowsANotice(t *testing.T) {
 	}
 }
 
-// --- Ctrl-C and Ctrl-D protect a conversation that lives only in memory ---
+// --- Ctrl-C and Ctrl-D protect a conversation ---
 
 func withConversation(t *testing.T) Model {
 	t.Helper()
@@ -179,5 +179,20 @@ func TestQuitDoesNotAskAfterReset(t *testing.T) {
 
 	if _, cmd := update(m, ctrl('c')); !isQuit(cmd) {
 		t.Error("nothing is left to lose, so Ctrl-C should quit")
+	}
+}
+
+func TestTheQuitWarningSaysNotSavedOnlyForAConversationThatIsNot(t *testing.T) {
+	for _, test := range []struct{ session, want string }{
+		{session: "", want: "Press ctrl+c again to quit: the conversation is not saved"},
+		{session: "20261201-100000-abcd", want: "Press ctrl+c again to quit"},
+	} {
+		m := newTestModel(&fakeAgent{conversation: true, sessionID: test.session})
+
+		m, _ = update(m, ctrl('c'))
+
+		if m.hint != test.want {
+			t.Errorf("session %q: hint = %q, want %q", test.session, m.hint, test.want)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qsrahman/chiron/internal/agent"
 	"github.com/qsrahman/chiron/internal/config"
@@ -104,6 +105,9 @@ func TestATracedRunRecordsThePromptTheCallsAndTheReply(t *testing.T) {
 	if r := records[3]; r["outcome"] != "ok" || !strings.Contains(fmt.Sprint(r["output"]), "Friday") {
 		t.Errorf("finish record = %v", r)
 	}
+	if records[3]["duration_ms"] == nil || records[6]["duration_ms"] == nil {
+		t.Errorf("durations are missing: %v, %v", records[3], records[6])
+	}
 	if records[4]["text"] != "4" {
 		t.Errorf("reply record = %v", records[4])
 	}
@@ -159,7 +163,7 @@ func TestEveryKindOfEventIsRecorded(t *testing.T) {
 		"TextDelta": agent.TextDelta{Text: "x"}, "ToolStarted": agent.ToolStarted{}, "ToolFinished": agent.ToolFinished{},
 		"ApprovalRequested": agent.ApprovalRequested{Reply: make(chan agent.Decision, 1)}, "Usage": agent.Usage{},
 		"TodoUpdated": agent.TodoUpdated{}, "Retry": agent.Retry{}, "Notice": agent.Notice{}, "Done": agent.Done{},
-		"Error": agent.Error{Err: errors.New("boom")},
+		"Error": agent.Error{Err: errors.New("boom")}, "ApprovalAnswered": agent.ApprovalAnswered{},
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), "../../internal/agent/events.go", nil, 0)
 	if err != nil {
@@ -254,7 +258,73 @@ func TestACompactionByHandIsRecorded(t *testing.T) {
 	_, err := tracedAgent{Agent: a, log: log}.Compact(context.Background(), "the plan")
 
 	records := readTrace(t, log.path)
-	if err == nil || len(records) != 1 || records[0]["type"] != "compact" || records[0]["text"] != "the plan" || records[0]["error"] != err.Error() {
+	if err == nil || len(records) != 1 || records[0]["type"] != "compact" || records[0]["text"] != "the plan" || records[0]["error"] != err.Error() || records[0]["duration_ms"] == nil {
 		t.Errorf("err = %v, records = %v", err, records)
+	}
+}
+
+// durations lists each record's type with its duration_ms, "-" for none.
+func durations(records []map[string]any) []string {
+	var out []string
+	for _, r := range records {
+		d := "-"
+		if v, ok := r["duration_ms"]; ok {
+			d = fmt.Sprint(v)
+		}
+		out = append(out, fmt.Sprintf("%v %s", r["type"], d))
+	}
+	return out
+}
+
+func TestTheLogSaysHowLongThingsTookAndWhatTheUserAnswered(t *testing.T) {
+	log := newTraceLog(t.TempDir())
+	var now time.Time
+	log.now = func() time.Time { return now }
+	at := func(ms int, e agent.Event) {
+		now = time.UnixMilli(int64(ms))
+		log.event(e)
+	}
+
+	now = time.UnixMilli(0)
+	log.begin(traceRecord{Type: "prompt"})
+	at(10, agent.ToolStarted{CallID: "read"})
+	at(10, agent.ToolFinished{CallID: "read"})
+	at(20, agent.ToolStarted{CallID: "write"})
+	at(21, agent.ApprovalRequested{CallID: "write"})
+	at(5021, agent.ApprovalAnswered{CallID: "write", Decision: agent.AllowSession})
+	at(5051, agent.ToolFinished{CallID: "write"})
+	at(5060, agent.ToolStarted{CallID: "never"})
+	at(5061, agent.ApprovalRequested{CallID: "never"})
+	at(9000, agent.ToolFinished{CallID: "never", Outcome: agent.CallCancelled})
+	at(9001, agent.Error{Err: context.Canceled})
+
+	records := readTrace(t, log.path)
+	want := []string{
+		"prompt -", "tool_started -", "tool_finished 0",
+		// The time of a call does not include the wait for the answer, and a call that never ran has none.
+		"tool_started -", "approval_requested -", "approval_answered 5000", "tool_finished 30",
+		"tool_started -", "approval_requested -", "tool_finished -", "error 9001",
+	}
+	if got := durations(records); !slices.Equal(got, want) {
+		t.Errorf("records = %q, want %q", got, want)
+	}
+	if got := records[5]; got["decision"] != "allow_session" || got["call"] != "write" {
+		t.Errorf("answer record = %v", got)
+	}
+}
+
+func TestEveryAnswerHasAWord(t *testing.T) {
+	log := newTraceLog(t.TempDir())
+
+	for _, d := range []agent.Decision{agent.Deny, agent.Allow, agent.AllowSession} {
+		log.event(agent.ApprovalAnswered{Decision: d})
+	}
+
+	var got []string
+	for _, r := range readTrace(t, log.path) {
+		got = append(got, fmt.Sprint(r["decision"]))
+	}
+	if want := []string{"deny", "allow", "allow_session"}; !slices.Equal(got, want) {
+		t.Errorf("decisions = %q", got)
 	}
 }

@@ -30,13 +30,12 @@ func (a *Agent) cutRound(t *turnState, response *responses.Response, calls []res
 	events <- Notice{Text: "The reply reached the output limit; its tool calls were not run, and the model is asked to make them again"}
 	sent := len(t.items)
 	t.items = append(t.items, cutItems(response.Output)...)
+	t.shown.Reset() // the items hold it now
 	for _, call := range calls {
 		t.items = append(t.items, callOutputItem(call.CallID, cutCallOutput))
 	}
 	if err := a.fit(t, sent, response.Usage.InputTokens, func(s string) { events <- Notice{Text: s} }); err != nil {
-		if t.rounds > 0 {
-			a.keepStopped(t, "its results passed the context budget")
-		}
+		a.keepStopped(t, "its results passed the context budget")
 		return true, err
 	}
 	return false, nil

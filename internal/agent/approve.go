@@ -34,6 +34,7 @@ func (a *Agent) approve(ctx context.Context, tool tools.Tool, call responses.Res
 		if d == AllowSession {
 			a.grants[g] = true
 		}
+		events <- ApprovalAnswered{CallID: call.CallID, Decision: d}
 		return d, nil
 	case <-ctx.Done():
 		return Deny, ctx.Err()

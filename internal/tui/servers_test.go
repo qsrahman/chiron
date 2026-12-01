@@ -61,7 +61,7 @@ func TestServersAndReconnectWithoutServers(t *testing.T) {
 func TestReconnectRunsInTheBackgroundAndPromptsWaitForIt(t *testing.T) {
 	servers := &fakeServers{
 		list:      []ServerInfo{{Name: "docs"}},
-		reconnect: Startup{Servers: [][2]string{{"docs", "connected, 2 tools"}}, Status: "mcp 1/1"},
+		reconnect: Startup{Servers: []ServerInfo{{Name: "docs", Tools: 2, Tokens: 90}}, Status: "mcp 1/1"},
 	}
 	a := &fakeAgent{}
 	m := newTestModel(a)
@@ -88,7 +88,7 @@ func TestReconnectRunsInTheBackgroundAndPromptsWaitForIt(t *testing.T) {
 	if strings.Join(a.texts, "|") != "typed meanwhile" {
 		t.Errorf("the waiting prompt should go when the reconnect is done: sent %v", a.texts)
 	}
-	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "connected, 2 tools") || !strings.Contains(view, "mcp 1/1") {
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "connected · 2 tools") || !strings.Contains(view, "mcp 1/1") {
 		t.Errorf("the result is not shown:\n%s", view)
 	}
 }

@@ -8,10 +8,11 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 - `"trace": true` in the config file writes what each run does (prompts, tool calls and results, replies, token counts,
   notices and errors) to a private JSON-lines file under the state directory. Off by default; the newest 50 are kept.
+- The trace log records how long calls, summaries and turns took (`duration_ms`) and how each approval was answered.
 - `/config` shows the settings in force, without secrets.
 - A `-p` run writes a line to standard error for each tool call and how it ended; standard output stays the answer.
 - A build without `-ldflags` reports its version from the build information instead of `dev`.
-- CI on Linux and macOS (formatting, modules, vet, race tests, vulnerability scan) and Dependabot.
+- CI on Linux and macOS (formatting, modules, vet, staticcheck, race tests, vulnerability scan) and Dependabot.
 
 ### Removed
 
@@ -26,6 +27,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Changed
 
+- A turn that is cancelled or fails while a reply is arriving is now kept: your message, the text that appeared and a
+  note of why it stopped. Before, nothing was kept unless a tool had run.
 - Dependencies updated, among them Bubble Tea 2.2.0, Bubbles 2.2.2, chroma 2.27.0 (code highlighting), openai-go
   3.109.0 and the MCP go-sdk 1.9.0.
 - **Local MCP servers no longer inherit `OPENAI_API_KEY`.** A server that needs it must name it in its `env`:
@@ -37,6 +40,12 @@ All notable changes to the codebase are documented in this file. Format follows 
 - An unset variable in `base_url` left it empty, so the prompts and the configured key went to the OpenAI API. It is now
   an error, as in `model`.
 - `edit_file` took seconds, and could not be interrupted, when its `old_text` was in tens of thousands of places.
+- After one very large turn, a server that refused the conversation as too long refused every later prompt too,
+  until `/undo` or `/reset`. The retry now also drops the tool calls and results of earlier turns.
+- `/compact` could not be cancelled, gave up after 2 minutes, showed only the HTTP status of a refused request, and
+  let `Ctrl-C` and `Ctrl-D` read the conversation while the summary was changing it. It now runs like a turn.
+- Quitting claimed that the conversation was not saved although it was. It says so only when that is true.
+- The note the model reads after a failed response no longer repeats the server's error message.
 - After one failed save of a session, the next claimed that another chiron had written it and started a second file.
 
 ## [0.14.0] - 2026-11-30

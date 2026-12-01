@@ -13,49 +13,54 @@ import (
 func (a *Agent) Reset() {
 	a.history.reset()
 	a.todos.Clear()
-	a.forgetSeen()
-	a.lastInput = 0
-	a.summaryFailures = 0
+	a.conversationReplaced()
 	if a.saving != nil {
 		a.saving.id, a.saving.title = "", "" // the old file stays; the next conversation gets its own
 	}
 }
 
-// forgetSeen tells the tools that the conversation which saw things is gone.
-func (a *Agent) forgetSeen() {
+// conversationReplaced drops what only held for the conversation that was here, after a reset or a resumed session:
+// what the tools saw in it, the server's count and the run of failed summaries.
+func (a *Agent) conversationReplaced() {
 	for _, name := range a.tools.Names() {
 		tool, _ := a.tools.Get(name)
 		if f, ok := tool.(tools.Forgetter); ok {
 			f.Forget()
 		}
 	}
+	a.summaryFailures = 0
+	a.requestChanged()
 }
+
+// requestChanged is called when something other than a turn changes what the next request carries or who reads it.
+// The server's count of the last request no longer holds.
+func (a *Agent) requestChanged() { a.lastInput = 0 }
 
 // Undo drops the last exchange and reports whether there was one.
 func (a *Agent) Undo() bool {
-	a.lastInput = 0 // what the server counted no longer holds
+	a.requestChanged()
 	undone := a.history.undo()
 	a.saveSession()
 	return undone
 }
 
 // Rewind drops the last turn if it was saved and returns its prompt to send again; false if there has not been
-// one. A turn that failed before any tool ran was never saved, so only the prompt comes back.
+// one. A turn that failed before any tool ran or any reply was shown was never saved, so only the prompt comes back.
 func (a *Agent) Rewind() (string, bool) {
-	a.lastInput = 0
+	a.requestChanged()
 	prompt, ok := a.history.rewind()
 	a.saveSession()
 	return prompt, ok
 }
 
-// HasConversation reports whether there is anything to lose: the conversation only lives in memory.
+// HasConversation reports whether there is a conversation in memory.
 func (a *Agent) HasConversation() bool { return len(a.history.items) > 0 || a.history.summary != "" }
 
 // SetTools replaces the tools and the instructions that describe them, when MCP servers have connected or been
 // reconnected. Like the other settings it changes only between turns.
 func (a *Agent) SetTools(registry *tools.Registry, instructions string) {
 	a.tools, a.instructions = registry, instructions
-	a.lastInput = 0
+	a.requestChanged()
 }
 
 // Settings returns the current settings.
@@ -68,7 +73,7 @@ func (a *Agent) SetModel(model string) {
 		a.history.items = slices.DeleteFunc(a.history.items, func(it item) bool { return it.kind == kindReasoning })
 	}
 	a.settings.Model = model
-	a.lastInput = 0
+	a.requestChanged()
 }
 
 // SetReasoningEffort sets the reasoning effort for the next request; "" sends none.

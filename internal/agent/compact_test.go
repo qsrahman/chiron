@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const goodSummary = "<analysis>thinking</analysis><summary>\n## Goal\nbuild it\n## Requests, in order\n- asked things\n</summary>"
@@ -352,5 +356,51 @@ func TestTheSummariserIsNotGivenMoreThanTheBudgetCanHold(t *testing.T) {
 	input := srv.request(t, 4)["input"].(string)
 	if !strings.Contains(input, "of the conversation are left out") || strings.Contains(input, "question 1") || !strings.Contains(input, "question 3") {
 		t.Errorf("the summariser got %d bytes: %.120q ...", len(input), input)
+	}
+}
+
+// The SDK's own text for an error is only the status, which says nothing about what to do.
+func TestAFailedSummarySaysWhatTheServerSaid(t *testing.T) {
+	a, _ := talk(t, 3, apiError(400, "model_not_found", "no model of that name"))
+	a.settings.MaxContextTokens = 400
+
+	_, err := a.Compact(context.Background(), "")
+
+	if err == nil || !strings.Contains(err.Error(), "no model of that name") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestASummaryThatNeverComesIsGivenUp(t *testing.T) {
+	a, _ := talk(t, 3)
+	a.settings.MaxContextTokens = 400
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // or the server does not notice that the client left
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+	a.client = (&fakeServer{Server: silent}).client()
+	a.idleTimeout = 100 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second) // so that the test fails rather than hangs
+	defer cancel()
+
+	_, err := a.Compact(ctx, "")
+
+	if err == nil || !strings.Contains(err.Error(), "no summary after 100ms") || isCancel(err) {
+		t.Errorf("error = %v", err)
+	}
+	if len(a.history.items) != 6 {
+		t.Errorf("history = %s, want it unchanged", kinds(a.history.items))
+	}
+}
+
+func TestACancelledSummaryLooksCancelled(t *testing.T) {
+	a, _ := talk(t, 3)
+	a.settings.MaxContextTokens = 400
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := a.Compact(ctx, ""); !isCancel(err) {
+		t.Errorf("error = %v, want a cancellation", err)
 	}
 }

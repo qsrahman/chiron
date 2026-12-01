@@ -88,19 +88,13 @@ type Servers interface {
 
 // Startup is what a Startup function reports.
 type Startup struct {
-	Servers [][2]string // one row per server: its name and how it started
-	Notes   []string    // anything else worth saying
-	Status  string      // a few words for the header; empty for none
+	Servers []ServerInfo // how each server started
+	Notes   []string     // anything else worth saying
+	Status  string       // a few words for the header; empty for none
 }
 
 // startupMsg carries the result of the Startup function into Update.
 type startupMsg struct{ Startup }
-
-// compactedMsg is the end of /compact.
-type compactedMsg struct {
-	result agent.Compaction
-	err    error
-}
 
 // modelsMsg is the answer to a request for the server's models; show lists them, for /model.
 type modelsMsg struct {
@@ -129,6 +123,8 @@ type Model struct {
 	events     <-chan agent.Event
 	cancel     context.CancelFunc
 	cancelling bool
+	// compacting is set while what runs is /compact and not a turn.
+	compacting bool
 	turnStart  time.Time
 	now        func() time.Time // replaceable so tests can control time
 
@@ -142,8 +138,8 @@ type Model struct {
 	sty      styles
 	markdown *glamour.TermRenderer
 
-	// quitArmed is set by a first Ctrl-C or Ctrl-D on an empty input once there is a conversation, which only
-	// lives in memory: one stray press must not end it. hint is what the help bar says about it.
+	// quitArmed is set by a first Ctrl-C or Ctrl-D on an empty input once there is a conversation: one stray press must
+	// not end it. hint is what the help bar says about it.
 	quitArmed bool
 	hint      string
 
@@ -168,9 +164,7 @@ type Model struct {
 
 	// starting is set while the Startup function runs; status is what it left for the header.
 	starting bool
-	// startLabel says what the header shows while starting is set, when it is not the servers connecting.
-	startLabel string
-	status     string
+	status   string
 
 	// focused is whether the terminal window has the focus (true until the terminal says otherwise, which it does
 	// only if it reports focus). attention marks the title when something happened while it did not.
@@ -380,9 +374,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.contextEstimated {
 			m.estimateContext() // and their definitions are part of every request
 		}
-		if len(msg.Servers) > 0 {
-			m.sayTable(msg.Servers)
-		}
+		m.sayServers(msg.Servers)
 		for _, note := range msg.Notes {
 			m.say(note)
 		}
@@ -397,18 +389,6 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case modelsMsg:
 		m.showModels(msg)
 		return m, nil
-
-	case compactedMsg:
-		m.starting, m.startLabel = false, ""
-		if msg.err != nil {
-			m.addEntry(entry{role: roleError, text: "Could not summarize: " + msg.err.Error()})
-		} else {
-			m.say(msg.result.String())
-			m.conversationChanged() // the summary replaced much of the history
-		}
-		next := m.nextQueued()
-		m.refresh()
-		return m, next
 
 	case turnClosedMsg:
 		m.finishTurn()
@@ -543,13 +523,16 @@ func (m Model) sendKey(busy bool) (Model, tea.Cmd) {
 }
 
 // confirmQuit quits at once when there is nothing to lose, and otherwise asks for the key to be pressed again.
-// The conversation lives only in memory, so one stray press must not end it.
+// A stray press must not end a conversation: it may not be saved, and a saved one still has to be resumed.
 func (m Model) confirmQuit(pressed string) (Model, tea.Cmd) {
 	if !m.agent.HasConversation() || m.quitArmed {
 		return m, tea.Quit
 	}
 	m.quitArmed = true
-	m.hint = "Press " + pressed + " again to quit: the conversation is not saved"
+	m.hint = "Press " + pressed + " again to quit"
+	if m.agent.SessionID() == "" {
+		m.hint += ": the conversation is not saved"
+	}
 	return m, nil
 }
 
@@ -566,10 +549,14 @@ func (m *Model) startTurn(text string) tea.Cmd {
 	m.queue.failed = false
 
 	ctx, cancel := context.WithCancel(context.Background())
-	m.cancel = cancel
-	m.events = m.agent.Send(ctx, text)
+	return m.follow(m.agent.Send(ctx, text), cancel)
+}
+
+// follow shows the work that sends these events until the channel closes; cancel stops it.
+func (m *Model) follow(events <-chan agent.Event, cancel context.CancelFunc) tea.Cmd {
+	m.events, m.cancel = events, cancel
 	m.turnStart = m.now()
-	m.inputStyles() // the prompt dims while a turn runs
+	m.inputStyles() // the prompt dims while the agent works
 	m.refresh()
 	return tea.Batch(waitForEvent(m.events), m.spin.Tick)
 }
@@ -611,8 +598,11 @@ func (m *Model) handleEvent(event agent.Event) {
 		m.contextTokens, m.contextEstimated = e.InputTokens+e.OutputTokens, false
 	case agent.Done:
 		m.commitStreaming()
+		if m.compacting {
+			m.conversationChanged() // the summary replaced much of the history
+		}
 	case agent.Error:
-		// Keep what was already shown; the agent has dropped it from its own history.
+		// Keep what was already shown, as the agent does in its history.
 		m.commitStreaming()
 		if errors.Is(e.Err, context.Canceled) {
 			m.addEntry(entry{role: roleNotice, text: "Cancelled"})
@@ -622,7 +612,11 @@ func (m *Model) handleEvent(event agent.Event) {
 			}
 		} else {
 			m.queue.failed = true
-			m.addEntry(entry{role: roleError, text: e.Err.Error()})
+			text := e.Err.Error()
+			if m.compacting {
+				text = "Could not summarize: " + text
+			}
+			m.addEntry(entry{role: roleError, text: text})
 		}
 	}
 	m.refresh()
@@ -669,7 +663,7 @@ func (m *Model) finishTurn() {
 	}
 	m.approval = approval{} // a cancelled turn leaves its prompt open
 	m.cancel()
-	m.events, m.cancel, m.cancelling = nil, nil, false
+	m.events, m.cancel, m.cancelling, m.compacting = nil, nil, false, false
 	m.inputStyles()
 }
 

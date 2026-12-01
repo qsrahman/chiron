@@ -6,7 +6,6 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/qsrahman/chiron/internal/agent"
@@ -81,10 +80,7 @@ func (c *mcpControl) apply() tui.Startup {
 	}
 	list, notes := c.hub.Tools(taken)
 
-	startup := tui.Startup{Notes: notes, Status: c.status()}
-	for _, info := range c.List() {
-		startup.Servers = append(startup.Servers, [2]string{info.Name, info.Describe()})
-	}
+	startup := tui.Startup{Servers: c.List(), Notes: notes, Status: c.status()}
 
 	registry, err := c.agent.RegistryFor(slices.Concat(c.builtins, list)...) // adds the todo tool when there is another tool
 	if err != nil {
@@ -143,9 +139,9 @@ func (c *mcpControl) List() []tui.ServerInfo {
 
 // reportMCP tells a non-interactive run which servers did not start, and what was left out.
 func reportMCP(startup tui.Startup, w io.Writer) {
-	for _, row := range startup.Servers {
-		if strings.HasPrefix(row[1], "failed") {
-			fmt.Fprintf(w, "mcp %s: %s\n", row[0], row[1])
+	for _, s := range startup.Servers {
+		if s.Err != "" {
+			fmt.Fprintf(w, "mcp %s: %s\n", s.Name, s.Describe())
 		}
 	}
 	for _, note := range startup.Notes {

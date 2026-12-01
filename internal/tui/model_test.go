@@ -36,6 +36,9 @@ type fakeAgent struct {
 	compaction   agent.Compaction
 	compactErr   error
 	compactFocus string
+	// compactWaits makes Compact run until it is cancelled; compactCtx is what the last one got.
+	compactWaits bool
+	compactCtx   context.Context
 
 	messages     []agent.Message
 	sessionID    string
@@ -72,8 +75,12 @@ func (f *fakeAgent) Models(context.Context) ([]string, error) {
 	return f.models, f.modelsErr
 }
 func (f *fakeAgent) SetReasoningEffort(e string) { f.settings.ReasoningEffort = e }
-func (f *fakeAgent) Compact(_ context.Context, focus string) (agent.Compaction, error) {
-	f.compactFocus = focus
+func (f *fakeAgent) Compact(ctx context.Context, focus string) (agent.Compaction, error) {
+	f.compactFocus, f.compactCtx = focus, ctx
+	if f.compactWaits {
+		<-ctx.Done()
+		return agent.Compaction{}, ctx.Err()
+	}
 	return f.compaction, f.compactErr
 }
 func (f *fakeAgent) Messages() []agent.Message                  { return f.messages }

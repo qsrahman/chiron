@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,5 +287,32 @@ func TestToolStartedCarriesTheTitleAndTheSourceReachesThePrompt(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0].Source != "npx -y thing" {
 		t.Errorf("asked = %+v", asked)
+	}
+}
+
+func TestAnAnswerIsReported(t *testing.T) {
+	for _, decision := range []Decision{Deny, Allow, AllowSession} {
+		t.Run(fmt.Sprint(decision), func(t *testing.T) {
+			srv := newFakeServer(t, callsThenAnswer(functionCall("c1", "write", nameArgs{"x"}))...)
+			a := newAgentWithTools(t, srv, fakeTool("write", false, 0, &recorder{}))
+			a.settings.AutoApprove = false
+
+			var got []string
+			for e := range a.Send(context.Background(), "go") {
+				switch e := e.(type) {
+				case ApprovalRequested:
+					got = append(got, "asked")
+					e.Reply <- decision
+				case ApprovalAnswered:
+					got = append(got, fmt.Sprintf("answered %s %d", e.CallID, e.Decision))
+				case ToolFinished:
+					got = append(got, "finished")
+				}
+			}
+
+			if want := []string{"asked", fmt.Sprintf("answered c1 %d", decision), "finished"}; !slices.Equal(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+		})
 	}
 }

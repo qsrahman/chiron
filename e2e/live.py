@@ -1007,9 +1007,13 @@ def output_limit():
         try:
             t.wait_for("reached the output limit", 90, "the notice about a cut reply")
         except Failure:
-            if "Approval needed" in t.text or "incomplete" in t.text:
+            # A question about a command or a web call says nothing about the cut reply: the model did something else
+            # first. A question about the file, or a turn that ended as incomplete, may be a fault of chiron.
+            other = any(summary in t.text for summary in ("Run a shell command", "Fetch a web page", "Search the web"))
+            if "incomplete" in t.text or "Approval needed" in t.text and not other:
                 raise
-            raise Skip("the model's reply was not cut off while calling a tool")
+            reason = "the model called another tool" if other else "the model's reply was not cut off while calling a tool"
+            raise Skip(reason)
         deny_further(t)  # a shorter call that gets through must still ask, and is refused
         invariants(t, "after a cut reply")
         t.expect(not os.path.exists(os.path.join(scratch, "words.txt")), "a file was written although no call was allowed")

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,8 +38,10 @@ func (m *Model) headerView() string {
 	model := m.sty.meta.Render(sanitize(m.agent.Settings().Model))
 	status := ""
 	switch {
+	case m.compacting:
+		status = m.sty.toolMeta.Render("summarizing… · ")
 	case m.starting:
-		status = m.sty.toolMeta.Render(cmp.Or(m.startLabel, "connecting…") + " · ")
+		status = m.sty.toolMeta.Render("connecting… · ")
 	case m.status != "":
 		status = m.sty.toolMeta.Render(m.status + " · ")
 	}

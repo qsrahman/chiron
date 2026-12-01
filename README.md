@@ -262,8 +262,9 @@ because tool language in such a prompt makes some models type tool calls as text
   pieces if need be. The third such reply in a row ends the turn.
 - **A turn that stops after tools ran** (you pressed Ctrl-C, the server failed, a limit was reached) is kept with a
   closing note such as `[Stopped after 2 model calls: interrupted by the user]`, and every call that did not finish is
-  answered as interrupted. The model therefore knows what was done, which matters once tools can change things. A
-  failure before any tool ran leaves the conversation as it was.
+  answered as interrupted. The model therefore knows what was done, which matters once tools can change things. Text
+  that had appeared of an unfinished reply is kept above the note. A turn that stops before any tool ran and before
+  any text appeared leaves the conversation as it was.
 - **Limits:** there is no cap on the number of model calls for one prompt (Ctrl-C cancels a turn). A model that
   repeats the same tool call with the same result 3 times in 10 steps is told so in its instructions (you see a notice)
   and can change course, and one that goes on until 6 is stopped; a model that keeps trying different things is not, so
@@ -280,11 +281,14 @@ because tool language in such a prompt makes some models type tool calls as text
   If that is not enough, the long arguments of earlier calls, such as the content of a written file, are left out too:
   the call keeps its short arguments, such as the path, and says what was left out. The todo list is never cut. Only
   if even the newest results do not fit, the turn stops with a note. If the server refuses a request as too long, at
-  once or inside the reply, it is sent once more, shorter.
+  once or inside the reply, it is sent once more, shorter. For a new prompt that means summarising the older turns
+  where there are some to summarise, and dropping the tool calls and results of the earlier ones.
 - **Summaries:** `/compact` asks the model to write notes about the oldest turns and replaces them with those notes,
   keeping the newest turns as they are. The notes go first in every request, marked as notes and not instructions;
   there is only ever one summary (the next one builds on it). A summary that is empty, has no headings, is longer than
-  what it replaces or was cut off is refused and nothing changes. `/undo` and `/retry` work as before. With
+  what it replaces or was cut off is refused and nothing changes. `/compact` runs like a turn: prompts typed meanwhile
+  wait, `Ctrl-C` cancels it, and after a failure the waiting prompts are held. A summary is given up after 10 minutes
+  without an answer. `/undo` and `/retry` work as before. With
   `"auto_compact": true` this also happens before a turn when the request would pass 75% of the budget; it is off by
   default because a summary is an extra model call that rewrites the history. After 3 failed automatic summaries in a
   row they pause until `/compact` works. `/reset` forgets the summary too.
@@ -310,7 +314,7 @@ conversation keeps its history for the whole session. Terminals narrower than 40
 | `Ctrl-Z` | Suspend the program; `fg` brings it back |
 | Mouse wheel | Scroll the transcript (or the details of an approval dialog that is open). The terminal's own text selection then needs `Shift` held (`Option` on macOS); `/copy` needs no selection |
 | Left click | On a tool card: open or close it. On a button of an approval dialog: answer it. On the help bar while `↓ N lines below` shows: jump to the bottom |
-| `Ctrl-C` | While an answer is streaming: cancel it (press again to quit). When idle: clears what you typed; on an empty input it asks you to press it again, since the conversation is not saved, and quits at once if there is no conversation yet. |
+| `Ctrl-C` | While an answer is streaming: cancel it (press again to quit). When idle: clears what you typed; on an empty input it asks you to press it again (and says so if the conversation is not saved), and quits at once if there is no conversation yet. |
 | `Ctrl-D` | On an empty input: quit, with the same second-press protection as `Ctrl-C` (the two count together) |
 
 The terminal gets what it can use of the program's state: the window or tab title names the directory and starts with `●`
@@ -338,8 +342,9 @@ failed `shell` command that line also gives the last thing it wrote to stderr (o
 MCP tool the server is muted: `docs → search`. Independent read-only calls run at the same time; anything that could
 change something runs alone, in the order the model asked.
 
-A cancelled or failed answer stays on screen but is not added to the conversation history, so the next
-message continues from the last complete answer.
+When a turn is cancelled or fails after part of an answer has appeared, your message and that part are kept in the
+conversation, with a note that says why it stopped, so you can ask the model to go on. `/undo` removes it and `/retry`
+sends the message again. A turn that stops before any text and before any tool has run is not kept.
 
 ## Command-line options
 
@@ -536,11 +541,14 @@ It is off by default.
 - **Where:** `$XDG_STATE_HOME/chiron/traces/` (`~/.local/state/chiron/traces/`), one private file (`0600`) a run, in a
   private directory, named by its start time and made with the first record. Only the newest 50 are kept.
 - **What:** one JSON object a line, each with a `time` (UTC) and a `type`: `prompt` (with the model), `tool_started`,
-  `tool_finished` (with the outcome and the whole result), `approval_requested`, `reply` (the text the model streamed,
+  `tool_finished` (with the outcome and the whole result), `approval_requested`, `approval_answered` (with `decision`:
+  `allow`, `allow_session` or `deny`), `reply` (the text the model streamed,
   written whole; a reply that is tried again is dropped), `usage` (token counts of a model call), `todos`, `retry`,
   `notice`, `compact` (a `/compact`), `done` and `error`. `-p` runs are traced too.
-- **What not:** the requests sent to the model are not recorded, nor when they started, and an approval shows only that
-  it was asked and, from the call's outcome, whether the call ran; not whether you allowed it for the session.
+- **Times:** `duration_ms` is on `tool_finished` (how long the call ran, without the wait for your answer; left out for
+  a call that never ran), `approval_answered` (how long the question was open), `compact`, and `done` and `error` (the
+  whole turn).
+- **What not:** the requests sent to the model are not recorded, nor when they started.
 - **Privacy:** the files hold your prompts, the arguments and results of tools and the model's replies, whatever secrets
   are in them. Delete them when you are done. The API key in your config is not written.
 

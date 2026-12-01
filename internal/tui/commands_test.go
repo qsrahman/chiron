@@ -228,36 +228,93 @@ func TestContextRowsWithASummary(t *testing.T) {
 func TestCompactRunsInTheBackgroundAndHoldsPrompts(t *testing.T) {
 	a := &fakeAgent{conversation: true, compaction: agent.Compaction{Turns: 3, Before: 9000, After: 800}}
 	m := newTestModel(a)
+	m.contextEstimated = false // counted by the server
 
 	m, cmd := typeAndEnter(t, m, "/compact the file names")
-	if !m.starting || cmd == nil {
-		t.Fatal("the command should run in the background and hold prompts")
+	if cmd == nil || !strings.Contains(ansi.Strip(m.headerView()), "summarizing…") {
+		t.Fatalf("the command should run in the background and say so: %q", ansi.Strip(m.headerView()))
 	}
-	msg := cmd()
+	m, _ = typeAndEnter(t, m, "typed meanwhile")
+	if len(a.texts) != 0 || len(m.queue.prompts) != 1 {
+		t.Fatalf("a prompt was sent during the summary: %v", a.texts)
+	}
+
+	m = pump(t, m, cmd)
+
 	if a.compactFocus != "the file names" {
 		t.Errorf("focus = %q", a.compactFocus)
 	}
-	next, _ := m.Update(msg)
-	m = next.(Model)
-	if m.starting || !strings.Contains(said(m), "Summarized 3 earlier turn(s)") {
-		t.Errorf("starting = %v, said:\n%s", m.starting, said(m))
+	var shown strings.Builder
+	for _, e := range m.entries {
+		shown.WriteString(e.text + "\n")
 	}
+	if !strings.Contains(shown.String(), "Summarized 3 earlier turn(s)") || strings.Contains(ansi.Strip(m.headerView()), "summarizing…") {
+		t.Errorf("shown:\n%s", shown.String())
+	}
+	if !m.contextEstimated {
+		t.Error("the size shown is still the one from before the summary")
+	}
+	if strings.Join(a.texts, "|") != "typed meanwhile" {
+		t.Errorf("the waiting prompt should go when the summary is done: sent %v", a.texts)
+	}
+}
+
+// A local model can take many minutes. The agent bounds a request that gets no answer, and the user can cancel.
+func TestCompactHasNoTimeLimitOfItsOwn(t *testing.T) {
+	a := &fakeAgent{conversation: true}
+	m, cmd := typeAndEnter(t, newTestModel(a), "/compact")
+
+	pump(t, m, cmd)
+
+	if deadline, ok := a.compactCtx.Deadline(); ok {
+		t.Errorf("the summary has to be ready by %v", deadline)
+	}
+}
+
+func TestCtrlCCancelsACompaction(t *testing.T) {
+	a := &fakeAgent{conversation: true, compactWaits: true}
+	m, cmd := typeAndEnter(t, newTestModel(a), "/compact")
+
+	m, quit := update(m, ctrl('c'))
+	if quit != nil || m.quitArmed || !m.cancelling {
+		t.Fatalf("ctrl+c should cancel the summary: armed %v, cancelling %v", m.quitArmed, m.cancelling)
+	}
+	m = pump(t, m, cmd)
+
+	if m.events != nil || said(m) != "Cancelled" {
+		t.Errorf("busy %v, said %q", m.events != nil, said(m))
+	}
+}
+
+// Asking to quit looks at the conversation, which the summary is changing.
+func TestCtrlDDoesNothingDuringACompaction(t *testing.T) {
+	a := &fakeAgent{conversation: true, compactWaits: true}
+	m, cmd := typeAndEnter(t, newTestModel(a), "/compact")
+
+	m, quit := update(m, ctrl('d'))
+
+	if quit != nil || m.quitArmed {
+		t.Errorf("armed %v", m.quitArmed)
+	}
+	m, _ = update(m, ctrl('c'))
+	pump(t, m, cmd)
 }
 
 func TestCompactSaysWhyItFailed(t *testing.T) {
 	a := &fakeAgent{conversation: true, compactErr: errors.New("the summary is empty")}
 	m, cmd := typeAndEnter(t, newTestModel(a), "/compact")
-	next, _ := m.Update(cmd())
-	m = next.(Model)
-	if !strings.Contains(said(m), "Could not summarize: the summary is empty") {
-		t.Errorf("said:\n%s", said(m))
+
+	m = pump(t, m, cmd)
+
+	if e := lastEntry(m); e.role != roleError || e.text != "Could not summarize: the summary is empty" {
+		t.Errorf("last entry = %+v", e)
 	}
 }
 
 func TestCompactWithoutAConversation(t *testing.T) {
 	m, cmd := typeAndEnter(t, newTestModel(&fakeAgent{}), "/compact")
-	if cmd != nil || m.starting || !strings.Contains(said(m), "Nothing to summarize") {
-		t.Errorf("starting = %v, said:\n%s", m.starting, said(m))
+	if cmd != nil || m.events != nil || !strings.Contains(said(m), "Nothing to summarize") {
+		t.Errorf("busy = %v, said:\n%s", m.events != nil, said(m))
 	}
 }
 

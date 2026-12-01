@@ -392,8 +392,9 @@ func TestStreamThatKeepsBreakingGivesUp(t *testing.T) {
 	if len(retries(events)) != streamRetries {
 		t.Errorf("retry events = %d, want %d", len(retries(events)), streamRetries)
 	}
-	if len(a.history.items) != 0 {
-		t.Error("a turn that never got a response must not change the history")
+	// The text of the last attempt is on the screen, so it is kept, once.
+	if got := messages(a); got != "user: hi | assistant: partial\n\n[The reply was cut off: Stream ended without a final response]" {
+		t.Errorf("saved %q", got)
 	}
 }
 
