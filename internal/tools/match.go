@@ -43,11 +43,7 @@ func editText(text, old, new string, all bool, path string) (string, int, error)
 	// Two places that overlap are still two places the model might have meant.
 	if found := find(text, old, !all); len(found) > 0 {
 		if len(found) > 1 && !all {
-			lines := make([]int, len(found))
-			for i, at := range found {
-				lines[i] = strings.Count(text[:at], "\n") + 1
-			}
-			return "", 0, ambiguous(lines)
+			return "", 0, ambiguous(lineNumbers(text, found), len(found))
 		}
 		result, count = strings.ReplaceAll(text, old, new), len(found)
 	} else {
@@ -85,6 +81,18 @@ func find(text, old string, overlapping bool) []int {
 	return found
 }
 
+// lineNumbers are the lines on which the first maxListedMatches of the places start. It reads the text once: counting
+// from the start for each of tens of thousands of places took seconds.
+func lineNumbers(text string, places []int) []int {
+	var numbers []int
+	line, counted := 1, 0
+	for _, at := range places[:min(len(places), maxListedMatches)] {
+		line, counted = line+strings.Count(text[counted:at], "\n"), at
+		numbers = append(numbers, line)
+	}
+	return numbers
+}
+
 // editLines is the second try: whole lines, compared in their plain form.
 func editLines(text, old, new string, all bool, path string) (string, int, error) {
 	lines := strings.Split(text, "\n")
@@ -111,11 +119,11 @@ func editLines(text, old, new string, all bool, path string) (string, int, error
 	case len(starts) == 0:
 		return "", 0, notMatched(lines, old, path)
 	case len(starts) > 1 && !all:
-		numbers := make([]int, len(starts))
-		for i, start := range starts {
-			numbers[i] = start + 1
+		numbers := make([]int, min(len(starts), maxListedMatches))
+		for i := range numbers {
+			numbers[i] = starts[i] + 1
 		}
-		return "", 0, ambiguous(numbers)
+		return "", 0, ambiguous(numbers, len(starts))
 	}
 
 	// The newlines old ends with are not compared, so as many are taken off new: the file keeps its own, and any new
@@ -235,13 +243,15 @@ func hint(line string) string {
 	return strings.ToValidUTF8(line[:min(len(line), hintWidth)], "")
 }
 
-func ambiguous(lines []int) error {
+// ambiguous is the error for a text found in more than one place. lines are those of the first of them, total how many
+// there are.
+func ambiguous(lines []int, total int) error {
 	var listed []string
-	for _, n := range lines[:min(len(lines), maxListedMatches)] {
+	for _, n := range lines {
 		listed = append(listed, strconv.Itoa(n))
 	}
-	if len(lines) > maxListedMatches {
+	if total > len(lines) {
 		listed = append(listed, "...")
 	}
-	return fmt.Errorf("old_text matches %d places (lines %s). Add surrounding lines to old_text so that it matches once. If the user wants every one changed, set replace_all to true; if it is unclear which one they mean, ask them. Nothing was changed", len(lines), strings.Join(listed, ", "))
+	return fmt.Errorf("old_text matches %d places (lines %s). Add surrounding lines to old_text so that it matches once. If the user wants every one changed, set replace_all to true; if it is unclear which one they mean, ask them. Nothing was changed", total, strings.Join(listed, ", "))
 }

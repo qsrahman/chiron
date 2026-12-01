@@ -210,8 +210,9 @@ and prints failures to stderr. `--no-mcp` starts none.
   other `context7` tool, and every `toolbox` tool, asks first (`"auto_approve": false` says the same as leaving it
   out). A list is the safer form: `true` also trusts tools the server adds later. `/tools` shows what runs without
   asking.
-- **Local servers** run with this program's environment plus their own `env`. They can therefore see variables such
-  as `OPENAI_API_KEY`: only start servers you trust. Their error output goes to
+- **Local servers** run with this program's environment, without `OPENAI_API_KEY`, plus their own `env`. A server that
+  needs the key must name it there: `"env": { "OPENAI_API_KEY": "${OPENAI_API_KEY}" }`. They see every other variable
+  you exported: only start servers you trust. Their error output goes to
   `~/.local/state/chiron/mcp/<server>.log` (`$XDG_STATE_HOME` is honoured), a private file that is emptied at each
   launch; it never reaches the screen.
 - **Remote servers** need an `https` URL (`http` only for localhost) without a user name or password in it. The
@@ -475,8 +476,10 @@ Examples:
   silently ignored. The keys `context_window`, `max_turns` and `autoApprove` (now `auto_approve`) no longer exist and
   are refused the same way.
 - **`"${NAME}"`** is replaced from the environment in `model`, `base_url` and `api_key`, and in an MCP server's
-  `command`, `args`, `env`, `url` and `headers` when the server starts (a variable that is not set fails that server;
-  the message names the variable, never a value). If you put a key in the file, keep it private:
+  `command`, `args`, `env`, `url` and `headers` when the server starts. Only this braced form is replaced. In `model`
+  and `base_url` a variable that is not set, or leaves the value empty, stops chiron, so that nothing goes to another
+  server than the one you meant; in `api_key` it is replaced by nothing. In an MCP server a variable that is not set
+  fails that server. A message names the variable, never a value. If you put a key in the file, keep it private:
   `chmod 600 ~/.config/chiron/config.json`.
 - The status line shows how much of the context budget the conversation uses (for example `25.5k tokens · 39%` at the
   right edge under the input box, of the default 65,536). Before the first response it is an estimate, marked `~`.

@@ -1,5 +1,4 @@
-// Package mcp connects chiron to MCP servers and presents their tools as tools.Tool.
-package mcp
+package config
 
 import (
 	"fmt"
@@ -9,10 +8,10 @@ import (
 
 var placeholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// expand replaces ${NAME} with the value of the environment variable NAME. A variable that is not set is an
+// Expand replaces ${NAME} with the value of the environment variable NAME. A variable that is not set is an
 // error that names it (never a value). The text that was put in is not scanned again, so a value that contains
 // ${OTHER} stays as it is, and $NAME without braces is left alone: a command line may need a literal dollar sign.
-func expand(s string, lookup func(string) (string, bool)) (string, error) {
+func Expand(s string, lookup func(string) (string, bool)) (string, error) {
 	var out strings.Builder
 	last := 0
 	for _, m := range placeholder.FindAllStringSubmatchIndex(s, -1) {

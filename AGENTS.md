@@ -234,8 +234,9 @@ text from a redraw, no leftover stand-in character, no banner.
   made some models type calls as text or answer nothing. Compare old and new on scenarios with a pass/fail check each,
   several runs, on the models in use, and pin the sentences the code depends on with tests.
 - **Comments explain why**, not what. No line-by-line commentary.
-- Config uses `encoding/json`, `os.ExpandEnv` (for `${VAR}` in string values) and the standard `flag` package
-  only. Never print `api_key` or MCP `headers`/`env` values in logs or errors.
+- Config uses `encoding/json`, `config.Expand` (for `${VAR}` in string values, the config file's and the MCP servers';
+  not `os.ExpandEnv`, which silently drops an unset variable) and the standard `flag` package only. A program chiron
+  starts gets `tools.WithoutAPIKey(os.Environ())`. Never print `api_key` or MCP `headers`/`env` values in logs or errors.
 
 ## Code quality
 

@@ -17,6 +17,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/qsrahman/chiron/internal/config"
+	"github.com/qsrahman/chiron/internal/tools"
 )
 
 // terminateDuration is how long a stdio server gets to exit after its input is closed, before it is signalled.
@@ -41,7 +42,7 @@ func resolve(cfg config.MCPServer, lookup func(string) (string, bool)) (launch, 
 			return ""
 		}
 		var out string
-		if out, err = expand(value, lookup); err != nil {
+		if out, err = config.Expand(value, lookup); err != nil {
 			err = fmt.Errorf("%s: %w", where, err)
 		}
 		return out
@@ -129,9 +130,9 @@ func remoteTransport(l launch) (sdk.Transport, string, error) {
 	return &sdk.StreamableClientTransport{Endpoint: l.url, HTTPClient: client}, u.Host, nil
 }
 
-// stdioTransport starts the server as a child process. It gets this program's environment plus its own, and its
-// error output goes to a log file: the terminal belongs to the UI. The log is private; it starts empty, and a
-// restart appends to it.
+// stdioTransport starts the server as a child process. It gets this program's environment, without the model's API
+// key, plus its own variables, which may name the key. Its error output goes to a log file: the terminal belongs to the
+// UI. The log is private; it starts empty, and a restart appends to it.
 func stdioTransport(l launch, logDir, name string, appendLog bool) (transport sdk.Transport, logPath string, closeLog func(), err error) {
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return nil, "", nil, fmt.Errorf("creating the log directory: %w", err)
@@ -146,7 +147,7 @@ func stdioTransport(l launch, logDir, name string, appendLog bool) (transport sd
 		return nil, "", nil, fmt.Errorf("opening the log: %w", err)
 	}
 	cmd := exec.Command(l.command, l.args...)
-	cmd.Env = append(os.Environ(), l.env...)
+	cmd.Env = append(tools.WithoutAPIKey(os.Environ()), l.env...)
 	cmd.Stderr = file
 	return &sdk.CommandTransport{Command: cmd, TerminateDuration: terminateDuration}, logPath, func() { file.Close() }, nil
 }

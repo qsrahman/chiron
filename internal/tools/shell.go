@@ -211,8 +211,8 @@ func (f *Files) shell(ctx context.Context, outputs *outputStore, a shellArgs) (s
 // commandEnv is the environment of a command: this program's, without the one secret it holds.
 func commandEnv(environ []string, dir string) []string {
 	var env []string
-	for _, entry := range environ {
-		if !strings.HasPrefix(entry, "OPENAI_API_KEY=") && !strings.HasPrefix(entry, "PWD=") {
+	for _, entry := range WithoutAPIKey(environ) {
+		if !strings.HasPrefix(entry, "PWD=") {
 			env = append(env, entry)
 		}
 	}

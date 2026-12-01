@@ -19,6 +19,16 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 - Dependencies updated, among them Bubble Tea 2.2.0, Bubbles 2.2.2, chroma 2.27.0 (code highlighting), openai-go
   3.109.0 and the MCP go-sdk 1.9.0.
+- **Local MCP servers no longer inherit `OPENAI_API_KEY`.** A server that needs it must name it in its `env`:
+  `{ "OPENAI_API_KEY": "${OPENAI_API_KEY}" }`.
+- In the config file only `${NAME}` is replaced from the environment, no longer `$NAME`, so a `$` in a key stays.
+
+### Fixed
+
+- An unset variable in `base_url` left it empty, so the prompts and the configured key went to the OpenAI API. It is now
+  an error, as in `model`.
+- `edit_file` took seconds, and could not be interrupted, when its `old_text` was in tens of thousands of places.
+- After one failed save of a session, the next claimed that another chiron had written it and started a second file.
 
 ## [0.14.0] - 2026-11-30
 

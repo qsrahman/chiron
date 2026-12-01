@@ -40,7 +40,7 @@ config, background jobs, images, a hosted search tool.
 | Config | One file: `$XDG_CONFIG_HOME/chiron/config.json`, else `~/.config/chiron/config.json`. No per-project config. | Requested. `os.UserConfigDir` would give `~/Library/Application Support` on macOS, so the path is built explicitly. Precedence: `--model` > file > defaults; the only environment variable is `OPENAI_API_KEY` (section 6). |
 | Model | `gpt-5.4-mini` is the intended default; configurable via `--model` or the config file (the `CHIRON_MODEL` variable is removed in Phase 3.7). | Requested. Model IDs change often, so it is never hard-coded in logic. Confirm the ID against the account when Phase 1 first hits the real API. |
 | API key / endpoint | `api_key` and `base_url` in the config, or the `OPENAI_API_KEY` env var (the `OPENAI_BASE_URL` variable is removed in Phase 3.7); no flag for the URL (removed after v0.14.0). There is deliberately no `--api-key` flag (shell history, process lists). The resolved values are passed to the client with `option.WithAPIKey` / `option.WithBaseURL`; an API key is only required when `base_url` is unset. | Lets the agent target OpenAI-compatible servers (for example a local one at `http://localhost:11434/v1`). `base_url` is unset by default, which means the OpenAI API. |
-| Secrets in config | Every string value goes through `os.ExpandEnv`, so `"${NAME}"` pulls from the environment. The loader warns when the file is readable by group or others. | Keep keys out of the file where possible; no custom expansion code. |
+| Secrets in config | `"${NAME}"` in a string value pulls from the environment (only the braced form; section 4.6 and 6). The loader warns when the file is readable by group or others. | Keep keys out of the file where possible. |
 | Commits | Conventional Commits, no co-author trailer | User preference. |
 | Versioning | Tag `v0.N.0` at the end of each phase | Keep a Changelog + SemVer. |
 
@@ -187,9 +187,10 @@ Informed by a read of muagent's `mcp_client.py` and `mcp_hub.py` (Python; see se
   this `tools.Prompt` gets a `Source` field that the dialog shows. **Allow for session covers that tool with any
   arguments** (an empty grant key), listed by `/tools`; there is no per-server grant.
 - **Descriptions** and schemas go to the model as the server gives them (only results are treated as untrusted data).
-- **Process environment:** a stdio server inherits the full environment of chiron plus its own `env` (a user
-  decision). This means the server can see variables such as `OPENAI_API_KEY`; the README says so. Tightening it
-  later is a small change (an allow-list in `internal/mcp`).
+- **Process environment:** a stdio server inherits the environment of chiron, without `OPENAI_API_KEY`, plus its own
+  `env`, which may name the key. Until v0.14.0 it inherited the key too (a user decision, reversed after a review: the
+  server is often a package just downloaded, and the shell already withheld it). Everything else is inherited; an
+  allow-list stays possible later.
 - **Remote servers:** the URL must be https unless it points at loopback, and may not contain credentials. The
   configured headers are sent only to the configured origin: redirects to another origin are refused, and the
   header-adding `RoundTripper` checks the host of every request itself (Go's default client forwards custom headers
@@ -199,8 +200,8 @@ Informed by a read of muagent's `mcp_client.py` and `mcp_hub.py` (Python; see se
   the log path.
 - **Config values:** `${NAME}` in `command`, `args`, `env`, `url` and `headers` is expanded strictly: an unset variable
   is an error that names the variable and where it is used (never the value), the expanded text is not scanned
-  again, and that server fails without stopping the others. (The three top-level fields keep the lenient
-  environment fallback of section 6.) Server names may only use letters, digits, `_` and `-`.
+  again, and that server fails without stopping the others. (The top-level `model` and `base_url` are as strict, and
+  must not end up empty; `api_key` takes nothing for an unset variable.) Server names may only use letters, digits, `_` and `-`.
 - **Connecting:** all enabled servers are launched before any is waited for, connect and list their tools in
   parallel, each with its own deadline of `startup_timeout` seconds (default 30, since `npx` downloads a package on its
   first run; until v0.11.1 all shared 10 s). The longest deadline bounds the wait; `--no-mcp` starts none for a run, in
@@ -437,7 +438,7 @@ is the plain chat, with the prompt that has no tool language.
 - **The environment of `shell`.** Everything is inherited except `OPENAI_API_KEY`, the secret chiron holds. Variables the
   user exported for MCP servers (`${NAME}` in the config) are the user's own environment and stay: stripping them would
   break `git` and `gh` when the same token serves both (ergane's decision 13, after weighing a name pattern as dcode does).
-  The README says so. MCP servers inherit the whole environment as well (section 9.2).
+  The README says so. MCP servers inherit the same (section 4.6).
 - **Exfiltration.** Reads that never ask plus a fetch that never asks would let an injected page tell the model to read a
   file and send it out. That is why `web_fetch` asks, and why it is not read-only.
 - **The approval prompt shows the change.** For `edit_file` and `write_file` `Describer.Details` is a unified diff computed
@@ -863,7 +864,9 @@ again and the turn finished (`TestRealAPICutOff`).
 }
 ```
 
-- Parsed with `encoding/json`. Every string value is expanded with `os.ExpandEnv`. **From Phase 3.7:** unknown keys
+- Parsed with `encoding/json`. `${NAME}` is expanded by `config.Expand` (until v0.14.0 the top-level fields used
+  `os.ExpandEnv`, which left `base_url` empty for an unset variable, so that requests went to the OpenAI API). **From
+  Phase 3.7:** unknown keys
   are an error that names the key and the file (a typo like `max_turn` must not be ignored silently); the only
   environment variable read is `OPENAI_API_KEY` (no variable for the base URL or the model, so a project's `.envrc`
   cannot redirect the key and the prompts), and the explicit base URL option also stops the SDK from reading
@@ -998,7 +1001,7 @@ expansion with an error naming the variable, https or loopback URLs without cred
 private stderr log files, unique stable tool names, required-keys-only argument checks, one shared startup deadline
 with parallel connect and close, restart after a lost connection (3 per session, the failed call not repeated),
 a `tools` allow-list with a typo guard, and opt-in server instructions. Decided otherwise: the child process
-inherits the full environment (muagent passes only a short allow-list), and a `readOnly` flag per server was not
+inherits the full environment (muagent passes only a short allow-list; since v0.14.0 without `OPENAI_API_KEY`), and a `readOnly` flag per server was not
 chosen (only per-tool `auto_approve`). Not needed in Go: the background thread and event-loop machinery. Not adopted
 now: per-server timeouts, image pass-through, a live tool list.
 

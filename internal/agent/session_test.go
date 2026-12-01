@@ -543,3 +543,30 @@ func TestANewSessionPrunesTheOldestOnes(t *testing.T) {
 		t.Error("the session in use is gone")
 	}
 }
+
+func TestAFailedSaveDoesNotLookLikeAnotherWriter(t *testing.T) {
+	srv := newFakeServer(t, sse(textDelta("one"), completed("one")), sse(textDelta("two"), completed("two")),
+		sse(textDelta("three"), completed("three")))
+	a := newTestAgent(srv)
+	state := t.TempDir()
+	a.EnableSessions(session.NewStore(state), "/w", "e")
+	drain(t, a.Send(context.Background(), "first"))
+	first := a.SessionID()
+	dir := filepath.Join(state, "sessions")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if !hasNotice(drain(t, a.Send(context.Background(), "second")), "Could not save") {
+		t.Skip("the directory could not be made read-only")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	events := drain(t, a.Send(context.Background(), "third"))
+
+	if hasNotice(events, "Another chiron") || a.SessionID() != first {
+		t.Errorf("session = %s, want %s and no notice about another writer", a.SessionID(), first)
+	}
+}

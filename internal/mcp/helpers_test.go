@@ -108,3 +108,7 @@ func selfCommand(mode string, env map[string]string) map[string]string {
 	}
 	return out
 }
+
+func lookupIn(env map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) { v, ok := env[name]; return v, ok }
+}

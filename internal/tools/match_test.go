@@ -3,6 +3,7 @@ package tools
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEditText(t *testing.T) {
@@ -75,5 +76,20 @@ func TestAnEditThatChangesNothingSaysWhatToDo(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "new_text") || !strings.Contains(err.Error(), "already reads") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// A short text can be in tens of thousands of places. Saying so must not take a pass over the file for each.
+func TestATextFoundVeryOftenIsReportedQuickly(t *testing.T) {
+	text := strings.Repeat("a line of code = 1\n", 220_000) // 4 MiB
+	start := time.Now()
+
+	_, _, err := editText(text, "=", "==", false, "f")
+
+	if took := time.Since(start); took > 3*time.Second { // it took 7 s when every place was counted from the start
+		t.Errorf("took %v", took)
+	}
+	if err == nil || !strings.Contains(err.Error(), "matches 220000 places (lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...)") {
+		t.Errorf("error = %.200v", err)
 	}
 }

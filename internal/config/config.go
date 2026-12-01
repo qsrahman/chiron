@@ -56,8 +56,8 @@ type File struct {
 }
 
 // MCPServer is one entry of mcpServers: a program to run (Command, Args, Env) or a remote server (URL, Headers).
-// ${NAME} in its strings is expanded when the server is started, not here, so that a variable that is not set
-// fails that server only.
+// ${NAME} in its strings is expanded (see Expand) when the server is started, not here, so that a variable that is not
+// set fails that server only.
 type MCPServer struct {
 	Command string            `json:"command"`
 	Args    []string          `json:"args"`
@@ -194,7 +194,7 @@ var formerKeys = map[string]string{
 // Load reads the config file at path. A missing file returns an error that satisfies
 // errors.Is(err, fs.ErrNotExist) so callers can treat the default path as optional. A key that is not a
 // setting is an error that names the key and the file. "${NAME}" in model, base_url and api_key is replaced
-// from the environment. A warning is written to warn when a literal api_key sits in a file other users can read.
+// from the environment; in model and base_url a variable that is not set, or leaves them empty, is an error. A warning is written to warn when a literal api_key sits in a file other users can read.
 func Load(path string, warn io.Writer) (File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -226,10 +226,31 @@ func Load(path string, warn io.Writer) (File, error) {
 		return File{}, err
 	}
 
-	f.Model = os.ExpandEnv(f.Model)
-	f.BaseURL = os.ExpandEnv(f.BaseURL)
-	f.APIKey = os.ExpandEnv(f.APIKey)
+	for _, setting := range []struct {
+		key   string
+		value *string
+	}{{"model", &f.Model}, {"base_url", &f.BaseURL}} {
+		if err := expandRequired(setting.value); err != nil {
+			return File{}, fmt.Errorf("%s in %s: %w", setting.key, path, err)
+		}
+	}
+	// An unset variable leaves the key empty: a local server wants none, and an empty key redirects nothing.
+	f.APIKey, _ = Expand(f.APIKey, func(name string) (string, bool) { return os.Getenv(name), true }) // that lookup cannot fail
 	return f, nil
+}
+
+// expandRequired expands a setting whose absence would change where requests go: left empty, base_url would send the
+// prompts and the key to the OpenAI API, and model would pick the built-in one.
+func expandRequired(value *string) error {
+	expanded, err := Expand(*value, os.LookupEnv)
+	switch {
+	case err != nil:
+		return err
+	case expanded == "" && *value != "": // only variables, all of them set and empty: nothing secret to repeat
+		return fmt.Errorf("%s is empty", *value)
+	}
+	*value = expanded
+	return nil
 }
 
 // Resolve settles the configuration from the file and the defaults; model, if given (--model), beats the file's. The

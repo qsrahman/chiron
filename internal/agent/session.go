@@ -81,7 +81,10 @@ func (a *Agent) persist() (note string, err error) {
 			f.Turns++
 		}
 	}
-	s.stamp, err = s.store.Save(f)
+	stamp, err := s.store.Save(f)
+	if err == nil { // a failed save left the file as it was: the old stamp still says what this process wrote
+		s.stamp = stamp
+	}
 	// Once for each new file, not on every save: pruning reads all of them. A failure to delete an old one is no
 	// failure of this save, and the next new session tries again.
 	if err == nil && started {

@@ -1,4 +1,4 @@
-package mcp
+package config
 
 import (
 	"strings"
@@ -25,16 +25,16 @@ func TestExpand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			got, err := expand(tt.in, lookupIn(env))
+			got, err := Expand(tt.in, lookupIn(env))
 			if err != nil || got != tt.want {
-				t.Errorf("expand(%q) = %q, %v; want %q", tt.in, got, err, tt.want)
+				t.Errorf("Expand(%q) = %q, %v; want %q", tt.in, got, err, tt.want)
 			}
 		})
 	}
 }
 
 func TestExpandNamesAnUnsetVariableAndNothingElse(t *testing.T) {
-	_, err := expand("token=${SECRET_TOKEN} and ${A}", lookupIn(map[string]string{"A": "visible-value"}))
+	_, err := Expand("token=${SECRET_TOKEN} and ${A}", lookupIn(map[string]string{"A": "visible-value"}))
 
 	if err == nil || !strings.Contains(err.Error(), "${SECRET_TOKEN}") {
 		t.Fatalf("err = %v, want it to name the variable", err)

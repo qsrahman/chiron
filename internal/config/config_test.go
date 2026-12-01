@@ -380,3 +380,36 @@ func TestARemovedKeySaysWhatToDo(t *testing.T) {
 		}
 	}
 }
+
+// An unset variable must never leave the base URL empty: the program would then send the prompts and the key to the
+// OpenAI API.
+func TestAnUnsetVariableInASettingIsRefused(t *testing.T) {
+	t.Setenv("TEST_EMPTY", "")
+	for _, content := range []string{
+		`{"base_url": "${TEST_NOT_SET_ANYWHERE}"}`,
+		`{"base_url": "http://${TEST_NOT_SET_ANYWHERE}/v1"}`,
+		`{"base_url": "${TEST_EMPTY}"}`,
+		`{"model": "${TEST_NOT_SET_ANYWHERE}"}`,
+	} {
+		_, err := Load(writeConfig(t, content, 0o600), &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "${TEST_") {
+			t.Errorf("%s: error = %v, want one naming the variable", content, err)
+		}
+	}
+}
+
+// A server on this machine wants no key, so one shared file may name a variable that is not set there.
+func TestAnUnsetVariableInTheAPIKeyIsEmpty(t *testing.T) {
+	f, err := Load(writeConfig(t, `{"api_key": "local-${TEST_NOT_SET_ANYWHERE}key"}`, 0o600), &bytes.Buffer{})
+	if err != nil || f.APIKey != "local-key" {
+		t.Errorf("api key = %q, %v; want the variable replaced by nothing", f.APIKey, err)
+	}
+}
+
+func TestOnlyBracedNamesAreExpandedInSettings(t *testing.T) {
+	t.Setenv("TEST_PART", "expanded")
+	f, err := Load(writeConfig(t, `{"model": "${TEST_PART}-$TEST_PART", "api_key": "ab$cd"}`, 0o600), &bytes.Buffer{})
+	if err != nil || f.Model != "expanded-$TEST_PART" || f.APIKey != "ab$cd" {
+		t.Errorf("model = %q, api key = %q, %v", f.Model, f.APIKey, err)
+	}
+}
