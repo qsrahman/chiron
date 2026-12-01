@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go/v3/responses"
@@ -118,10 +119,12 @@ func (a *Agent) round(ctx context.Context, t *turnState, events chan<- Event) (o
 	sent := len(t.items) // what the response answered
 	t.items = append(t.items, outputItems(response.Output)...)
 	t.shown.Reset() // the items hold it now
+	a.checkpoint(t, events)
 	outputs := a.runCallsReportingTodos(ctx, calls, events)
 	for i, call := range calls {
 		t.items = append(t.items, callOutputItem(call.CallID, outputs[i]))
 	}
+	a.checkpoint(t, events)
 	if err := ctx.Err(); err != nil {
 		a.keepStopped(t, reasonOf(err))
 		return true, err // cancelled while tools ran; the model is not asked again
@@ -177,9 +180,25 @@ func (a *Agent) keepStopped(t *turnState, reason string) {
 	} else if t.rounds == 0 {
 		return
 	}
-	items := answerOpenCalls(t.items)
+	items := answerOpenCalls(t.items, interruptedOutput)
 	// Added to, not set: with no response in this turn, the server's count is still the one from before it.
 	a.pruned += t.forgotten + a.history.save(append(items, assistantItem(note)))
+}
+
+// checkpoint saves the turn as it stands, closed as it has to be if the program ends now, so that the record of what
+// its calls did does not end with it. The history is not changed: the turn goes on, and is saved again when it ends. A
+// save that fails is not reported here, since that last one writes everything and reports.
+func (a *Agent) checkpoint(t *turnState, events chan<- Event) {
+	if a.saving == nil {
+		return
+	}
+	items := answerOpenCalls(slices.Clone(t.items), lostOutput)
+	note := assistantItem(fmt.Sprintf("[Stopped after %d model calls: chiron ended before the turn did]", t.rounds))
+	kept, _ := dropEarlierWork(append(items, note))
+	// The note of a fork is told now: the last save finds nothing to say about it.
+	if fork, _ := a.write(kept); fork != "" {
+		events <- Notice{Text: fork}
+	}
 }
 
 // shrink makes the turn's request shorter after the server refused it as too long, and reports whether it did, so

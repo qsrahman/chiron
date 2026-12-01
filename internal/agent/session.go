@@ -42,13 +42,19 @@ func (a *Agent) EnableSessions(store *session.Store, workDir, endpoint string) {
 // everything again and reports a failure then.
 func (a *Agent) saveSession() { _, _ = a.persist() }
 
-// persist writes the conversation to its file. If another process has written that file since this one did, the
-// conversation goes on in a file of its own instead of overwriting the other's turns, and the note says so.
+// persist writes the conversation to its file, if there is anything to write.
 func (a *Agent) persist() (note string, err error) {
-	s := a.saving
-	if s == nil || (s.id == "" && !a.HasConversation()) {
+	if a.saving == nil || (a.saving.id == "" && !a.HasConversation()) {
 		return "", nil
 	}
+	return a.write(a.history.items)
+}
+
+// write writes a conversation of these items, with the summary and the todo list, to the session's file. If another
+// process has written that file since this one did, the conversation goes on in a file of its own instead of
+// overwriting the other's turns, and the note says so.
+func (a *Agent) write(items []item) (note string, err error) {
+	s := a.saving
 	now := time.Now()
 	if s.id != "" {
 		if cur, err := s.store.Stamp(s.id); err == nil && !cur.IsZero() && !cur.Equal(s.stamp) {
@@ -61,7 +67,7 @@ func (a *Agent) persist() (note string, err error) {
 		s.id, s.created = session.NewID(now), now
 	}
 	if s.title == "" {
-		s.title = a.firstPrompt()
+		s.title = firstPrompt(items)
 	}
 	f := session.File{
 		ID: s.id, Dir: s.workDir, Model: a.settings.Model, Endpoint: s.endpoint,
@@ -71,7 +77,7 @@ func (a *Agent) persist() (note string, err error) {
 	for _, t := range a.todos.Items() {
 		f.Todos = append(f.Todos, session.Todo{Content: t.Content, Status: t.Status})
 	}
-	for _, it := range a.history.items {
+	for _, it := range items {
 		raw, err := json.Marshal(it.param)
 		if err != nil {
 			return note, fmt.Errorf("encoding the conversation: %w", err)
@@ -93,9 +99,9 @@ func (a *Agent) persist() (note string, err error) {
 	return note, err
 }
 
-// firstPrompt is the first user message of the history, "" if there is none.
-func (a *Agent) firstPrompt() string {
-	for _, it := range a.history.items {
+// firstPrompt is the first user message of the items, "" if there is none.
+func firstPrompt(items []item) string {
+	for _, it := range items {
 		if it.kind == kindUser {
 			if f, ok := parse(it); ok {
 				return messageText(f.Content)
@@ -152,7 +158,7 @@ func (a *Agent) Resume(f session.File, endpoint string) error {
 		}
 		items = append(items, it)
 	}
-	a.history = history{items: answerOpenCalls(items), summary: f.Summary, replaced: f.Replaced}
+	a.history = history{items: answerOpenCalls(items, interruptedOutput), summary: f.Summary, replaced: f.Replaced}
 	for i := len(items) - 1; i >= 0; i-- {
 		if items[i].kind == kindUser {
 			if p, ok := parse(items[i]); ok {
@@ -169,7 +175,7 @@ func (a *Agent) Resume(f session.File, endpoint string) error {
 	a.conversationReplaced()
 	if a.saving != nil {
 		a.saving.id, a.saving.created = f.ID, f.Created // goes on in the same file
-		a.saving.title = cmp.Or(f.Title, a.firstPrompt())
+		a.saving.title = cmp.Or(f.Title, firstPrompt(a.history.items))
 		a.saving.stamp, _ = a.saving.store.Stamp(f.ID)
 	}
 	return nil

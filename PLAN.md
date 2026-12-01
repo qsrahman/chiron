@@ -200,6 +200,9 @@ on each push and weekly. Dependabot proposes updates. No CI step calls a model.
 - Text the user has seen is not lost: a turn that stops while a reply is arriving keeps that text above the note, in
   one message. Text that a retry took off the screen is not part of it.
 - The newest user message and the summary are never trimmed away.
+- **A turn with tool calls is saved on the way,** before the calls run and when their results are in, closed as it has to
+  be if the program ends there: an unanswered call says it may or may not have run. The history in memory does not change,
+  and the save at the end replaces the file. A reply that is only streaming is not saved until the turn ends.
 - The agent prints nothing and imports no UI; the TUI shows what events say.
 
 **How a turn can end:**
@@ -488,7 +491,6 @@ All phases are done. Each ended with tests, docs and a tag; the details are in `
 
 ## 8. Open items
 
-- **A turn is saved only when it ends,** so a crash loses the record of calls that already ran.
 - **Evaluations** used one model (`gemma4:31b-cloud`) for the tools; none ran on an OpenAI model. Open scenarios are in
   section 5.7. Whether the 120 s default of `shell` suits real projects is not measured.
 - **Replaying reasoning items** worked on the OpenAI API (`gpt-5.5`, three turns). Of other servers only a local Ollama

@@ -17,6 +17,13 @@ configure, and keeps its own todo list.
 - An OpenAI API key in `OPENAI_API_KEY` (or `api_key` in the config file). Not needed when `base_url` points
   at a local server that does not require one.
 
+## Install
+
+Each [release](https://github.com/qsrahman/chiron/releases) has an archive for Linux and macOS, on amd64 (Intel) and
+arm64 (Apple silicon), and a `checksums.txt` to check it against with `shasum -a 256 -c`. Unpack it and put `chiron`
+somewhere on your `PATH`. The macOS binaries are not signed: for one downloaded with a browser, remove the quarantine
+mark first with `xattr -d com.apple.quarantine chiron`.
+
 ## Build and run
 
 ```bash
@@ -507,7 +514,10 @@ without adding to it). A `-p` run is never saved (see [Sessions](#sessions)).
 
 ## Sessions
 
-Every chat conversation (not a `-p` run) is saved after each turn, and after `/undo`, `/retry` and `/compact`, in
+Every chat conversation (not a `-p` run) is saved after each turn, and after `/undo`, `/retry` and `/compact`. A turn
+that runs tools is also saved before they run and again when their results are in, so that if chiron is killed or the
+machine stops, `--resume` still shows what was started: a call whose result was never saved says that it may or may not
+have run. The files are in
 `$XDG_STATE_HOME/chiron/sessions/` (`~/.local/state/chiron/sessions/`), one JSON file each, named by its start
 time (`20261118-153012-k3f9`). The directory is private (`0700`), so are the files (`0600`), and a file is replaced
 atomically: a failed write leaves the previous one. A conversation that never got an answer writes nothing, and

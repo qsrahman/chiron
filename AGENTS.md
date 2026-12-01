@@ -59,7 +59,7 @@ go test -tags=integration -run TestRealAPI -v -count=1 ./internal/agent
 venv it creates under `e2e/.venv`). Nothing is mocked: the model is the one in your config (or
 `CHIRON_LIVE_BASE_URL` and `CHIRON_LIVE_MODEL`), the MCP server is the test binary of `internal/mcp` run as a
 real stdio process. It costs a few dozen model calls and takes a few minutes; `-k name` runs the scenarios whose name
-contains `name`. The `toolbox_*` scenarios use the `toolbox` server of your own config file when it has one (and skip
+contains `name`. Its temporary directory is removed when it ends; `--keep` keeps it. The `toolbox_*` scenarios use the `toolbox` server of your own config file when it has one (and skip
 otherwise): files are written and edited only in a temporary working directory and checked on disk afterwards, the
 shell runs `echo`, one page is fetched and one Brave search is made, and your `auto_approve` list decides which calls
 ask. It is never part of `go test`. Run it after a change to the UI, the turn loop or MCP, because the
@@ -234,7 +234,8 @@ text from a redraw, no leftover stand-in character, no banner.
   turns its history into items (`persist`) and back (`Resume`, `itemFromFile`; `ResumeSession(id)` is the same for a running UI, between turns, and `/sessions` is its picker in `tui/picker.go`, which also deletes: `DeleteSession`, never the session in use); messages and results are rebuilt from
   their text so shortening and summaries treat them like new ones, and the rest is replayed raw. Every save checks the file's modification time against the one it wrote last (`Store.Stamp`) and forks to a new file if another process has written it. `persist` runs at the
   end of `Send`, before the last event, and after `Undo`, `Rewind` and `Compact` (their errors are ignored: the next save
-  writes everything again). The file is named when there is first something to save. `-p` runs never call `EnableSessions`, so they save nothing. **Tests must never touch the real
+  writes everything again). `checkpoint` (`turn.go`) writes the turn in progress before its calls run and after them,
+  with `lostOutput` for what is unanswered; it never touches `history`, and a new path that runs calls needs it too. The file is named when there is first something to save. `-p` runs never call `EnableSessions`, so they save nothing. **Tests must never touch the real
   state directory:** set `XDG_STATE_HOME` (the `isolate` helper does) or use a temporary `session.Store`.
 - **Guards.** `guard.go` holds loop detection (window 10, more than 5 repeats stop the turn) and the warning before it:
   when the newest step has appeared more than twice, the turn's `loopGuard` says so and `Agent.loopNote` is appended to the
@@ -289,7 +290,9 @@ Priorities, in order: simple and easy to read, then easy to extend, then efficie
    architecture or conventions.
 4. Commit with a Conventional Commit message (`feat(tools): ...`, `fix(agent): ...`, `docs: ...`). No co-author
    trailer.
-5. At the end of a phase, move `CHANGELOG.md` entries from `Unreleased` to the new version and tag `v0.N.0`.
+5. To release, move the `CHANGELOG.md` entries from `Unreleased` to the new version, commit, tag `v0.N.0` and push
+   both. The tag starts `.github/workflows/release.yml`, which tests, runs `scripts/dist.sh` and creates the GitHub
+   release with the changelog section as its notes; the script also builds a tag by hand.
 
 ## Changelog
 

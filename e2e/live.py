@@ -3,9 +3,11 @@
 CHIRON_LIVE_BASE_URL and CHIRON_LIVE_MODEL), and pyte."""
 
 import argparse
+import atexit
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,8 @@ from harness import *  # noqa: E402,F401,F403
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = tempfile.mkdtemp(prefix="chiron-live-")
+# It holds two binaries, about 100 MB a run, so it goes when the run ends, however it ends (--keep keeps it).
+atexit.register(shutil.rmtree, WORK, ignore_errors=True)
 BIN, MCP = os.path.join(WORK, "chiron"), os.path.join(WORK, "mcp.test")
 MANY_LINES = "\n".join(f"row {i}" for i in range(1, 41))
 
@@ -1141,6 +1145,8 @@ def main():
     ap.add_argument("-k", help="run only scenarios whose name contains this")
     ap.add_argument("--keep", action="store_true", help="keep the temporary directory")
     args = ap.parse_args()
+    if args.keep:
+        atexit.unregister(shutil.rmtree)
     build()
     preflight()
     results = []
@@ -1162,7 +1168,8 @@ def main():
         if detail:
             print(detail, flush=True)
     print("\n" + "\n".join(f"{s:5} {n}" for n, s in results))
-    print(f"(work dir {WORK})")
+    if args.keep:
+        print(f"(work dir {WORK})")
     sys.exit(1 if any(s in ("FAIL", "ERROR") for _, s in results) else 0)
 
 

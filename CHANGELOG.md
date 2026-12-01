@@ -4,6 +4,15 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Added
+
+- Each release has binaries for Linux and macOS (amd64 and arm64) with checksums, built when its tag is pushed.
+
+### Fixed
+
+- A crash or a killed terminal lost the whole of the turn in progress, with the record of the commands and edits it had
+  already run. A turn is now also saved before its tool calls run and after them.
+
 ## [0.15.0] - 2026-12-01
 
 ### Added
@@ -611,11 +620,11 @@ All notable changes to the codebase are documented in this file. Format follows 
 - Studied muagent's slash commands. Added Phase 3.8 (slash commands, tag v0.3.4: dispatch rules, inline suggestion
   list, info entries in the transcript, commands refused while a turn runs, and `/help`, `/exit`, `/quit`, `/clear`,
   `/reset`, `/model`, `/effort`, `/undo`, `/retry`, `/context`). `/tools` moves to 4a, `/servers` and `/reconnect`
-  to 4b, and `/compact` and `/summary` stay in Phase 9. Details in `PLAN.md` sections 4.8 and 9.4.
+  to 4b, and `/compact` and `/summary` stay in Phase 9. Details in `PLAN.md` section 4.8.
 
 ### Changed (plan)
 
-- Studied muagent (a Python agent) and recorded the findings in `PLAN.md` sections 4.7 and 9.3. Added Phase 3.7
+- Studied muagent (a Python agent) and recorded the findings in `PLAN.md` section 4.7. Added Phase 3.7
   (Robustness, tag v0.3.3): keep stopped turns with a note, response classification and retries, stream retry,
   error hints, central output cap, sanitising, two prompts, Ctrl-C/Ctrl-D protection, strict config (unknown keys
   rejected, only `OPENAI_API_KEY` from the environment, new `reasoning_effort`, `max_turns` and `streaming`
@@ -684,7 +693,7 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Changed (plan)
 
-- Studied Crush's UI in depth and recorded the findings and decisions in `PLAN.md` section 9.1. Added Phase 3.6
+- Studied Crush's UI in depth and recorded the findings and decisions in `PLAN.md` section 9. Added Phase 3.6
   (UI foundation: theme adapted to the terminal, layout, header, tool cards, input, help bar, markdown style,
   welcome screen, golden tests) before Phase 4.
 

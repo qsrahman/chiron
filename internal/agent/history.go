@@ -13,6 +13,10 @@ import (
 // reads it, so it must say that the call may have done part of its work.
 const interruptedOutput = "The user interrupted this call: it did not finish, or did not run."
 
+// lostOutput answers a call in what is saved while a turn runs. The model only reads it after a resume, when chiron
+// ended before the result was saved.
+const lostOutput = "chiron ended before the result of this call was saved: it may have run, in part or in full, or not at all."
+
 // item is one entry of the conversation: the input item sent to the API and what kind it is. The kind is
 // kept next to it because an item replayed from raw JSON (so unknown fields survive) cannot be asked.
 type item struct {
@@ -58,9 +62,9 @@ func callOutputItem(callID, output string) item {
 	return item{kind: kindCallOutput, callID: callID, param: p}
 }
 
-// answerOpenCalls adds an output for every function call that has none, so the history stays valid (the API
+// answerOpenCalls adds the output for every function call that has none, so the history stays valid (the API
 // rejects a call without an output) whatever stopped the turn.
-func answerOpenCalls(items []item) []item {
+func answerOpenCalls(items []item, output string) []item {
 	answered := map[string]bool{}
 	for _, it := range items {
 		if it.kind == kindCallOutput {
@@ -69,7 +73,7 @@ func answerOpenCalls(items []item) []item {
 	}
 	for _, it := range slices.Clone(items) {
 		if it.kind == kindCall && !answered[it.callID] {
-			items = append(items, callOutputItem(it.callID, interruptedOutput))
+			items = append(items, callOutputItem(it.callID, output))
 		}
 	}
 	return items

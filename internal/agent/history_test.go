@@ -59,7 +59,7 @@ func TestBeginDoesNotChangeTheHistory(t *testing.T) {
 func TestAnswerOpenCallsAddsOnlyWhatIsMissing(t *testing.T) {
 	items := []item{userItem("q"), call("a"), call("b"), call("c"), output("b")}
 
-	got := answerOpenCalls(items)
+	got := answerOpenCalls(items, interruptedOutput)
 
 	if len(got) != len(items)+2 {
 		t.Fatalf("got %d items, want %d: %s", len(got), len(items)+2, kinds(got))

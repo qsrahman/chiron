@@ -63,7 +63,7 @@ func failure(text string) callResult { return callResult{capOutput(text), CallFa
 // outcomeOf recovers how a call ended from the text the model read, for calls shown again after a resume.
 func outcomeOf(output string) Outcome {
 	switch {
-	case output == interruptedOutput:
+	case output == interruptedOutput, output == lostOutput:
 		return CallCancelled
 	case output == deniedOutput:
 		return CallDenied
