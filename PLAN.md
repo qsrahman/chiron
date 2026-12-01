@@ -869,23 +869,21 @@ again and the turn finished (`TestRealAPICutOff`).
   cannot redirect the key and the prompts), and the explicit base URL option also stops the SDK from reading
   `OPENAI_BASE_URL` itself (verified by a test).
 - Precedence (until Phase 3.7): flags (`--model`, `--base-url`) override env vars (`CHIRON_MODEL`,
-  `OPENAI_BASE_URL`, `OPENAI_API_KEY`), which override the file, which overrides the built-in default model. From
-  Phase 3.7: flags, then `OPENAI_API_KEY` for the key only, then the file, then the defaults. `base_url` and `api_key`
-  may be omitted.
+  `OPENAI_BASE_URL`, `OPENAI_API_KEY`), which override the file, which overrides the built-in default model. Now:
+  `--model` over the file's `model`, `OPENAI_API_KEY` over its `api_key`, then the file, then the defaults. `base_url`
+  and `api_key` may be omitted.
 - `max_output_tokens` (after v0.7.0): the most tokens the model may generate for one reply; unset sends no cap; the
   summary request keeps its own cap of 8,000.
 - Settings of Phase 9: `max_context_tokens` (the budget, default 65,536), `auto_compact` (default false, see section
   4.7), `sessions` (default true: every conversation is saved after each turn in private files; `false` saves nothing).
-- New settings in Phase 3.7, each with a flag: `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
-  unset sends none, because non-reasoning models reject it; the flag also takes `default`), `max_turns` (model calls
-  per prompt, default 25, replaces the fixed constant; removed after v0.10.0, see 4.2) and `streaming` (default true; false makes one non-streaming
-  request, for servers with broken SSE).
+- `reasoning_effort` (Phase 3.7): `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; unset sends none,
+  because non-reasoning models reject it. `/effort` changes it in the chat.
 - `allow_private_fetch` (Phase 8): `true` lets `web_fetch` reach loopback and private addresses, on any port.
-- **Removed after v0.14.0**, because each had another home: the flags `--base-url`, `--reasoning-effort`, `--no-save`
-  and `--streaming`/`--no-streaming`, the keys `builtin_tools` and `streaming` (with the non-streaming request path;
-  replies are always streamed), and the ID of `--resume` (with the lookup of a session by the start of its name). The
-  settings above describe what remains. Of the flags, only `--model` overrides a key of the file. The removed keys are
-  refused with a message that says what to do.
+- **Removed after v0.14.0**, because each had another home: the flags `--base-url`, `--reasoning-effort` (which also
+  took `default`), `--no-save` and `--streaming`/`--no-streaming`, the keys `builtin_tools` and `streaming` (with the
+  non-streaming request path; replies are always streamed), and the ID of `--resume` (with the lookup of a session by
+  the start of its name). The two removed keys are refused with a message that says what to do. `max_turns`, a setting
+  of Phase 3.7 too, was removed after v0.10.0 (section 4.2).
 - Each `mcpServers` entry may list `"auto_approve": ["tool", ...]`, or give `true` for every tool of the server (those it
   adds later too): tools of that server that never prompt (names as
   the server reports them). Everything else asks: the server's own read-only hint is ignored (section 4.6).
@@ -920,7 +918,7 @@ Each phase ends with: code, tests, docs review (PLAN, README, AGENTS, CHANGELOG)
 | 7 (done after v0.9.0) | `todo` (states pending/in_progress/completed, at most one in_progress, shown in the TUI). The list lives on the agent and is saved in the session file; it is not rebuilt from the history, because earlier turns keep only their messages and a summary drops more. `ask_user`, once part of this phase, is not in v1 (section 9.6) | See section 4.9. |
 | 8 (done, v0.14.0; section 5.12) | In steps. **8a** `web_fetch` as in section 5.5 (asks, host grants, a URL the user typed needs no question, SSRF-safe with `code.dny.dev/ssrf` as the dialer's `Control`, no proxy, loopback and private addresses refused unless `allow_private_fetch`, type checked before the body is read, paged). **8b** `web_search` (keyless DuckDuckGo, best effort, asks, a block said aloud). | Redirects and size limits are enforced; an address that resolves to a private range is refused; binary and non-HTML are handled; a fake server serves HTML, JSON, binary, a redirect to a private address and an oversized body; the search tests of 5.7 pass; one real fetch and one real search by hand, since the tests use fakes. |
 | 9a (done, v0.6.0) | Compaction and budget (section 4.7). `max_context_tokens` budget over the whole request, estimated and corrected by the server's `usage.input_tokens`; **automatic** in-turn shortening of the tool results of earlier rounds when the next request would pass the budget; `/compact [focus]` summarises the oldest turns with the chat model (headings, refusal rules, a summary that is notes and not instructions, always one summary, never an item of the history); `auto_compact: true` does the same before a turn at 75% (off by default); one retry after a server refuses a request as too long; `/summary` and the budget rows of `/context`. | A long conversation is summarised and still answers questions about the early turns (checked against a real model); a bad summary is refused and the history stays whole; `/retry` and `/undo` leave a valid history after a summary; shortened results say how much is hidden; `/context` shows the budget and where the summary starts. Tagged v0.6.0. |
-| 9b (done, v0.6.1; after v0.11.1 only the newest 50 of a directory are kept) | Sessions. Every conversation is saved automatically after each turn (JSON in `$XDG_STATE_HOME/chiron/sessions/`, directory `0700`, files `0600`, written atomically; opt out with `sessions: false` or `--no-save`); `--resume` resumes the latest session of this directory and `--resume ID` a named one (v0.6.1 had `--continue` for the first; it was folded into `--resume` after v0.7.0), `/sessions` opens a list of this directory's sessions that resumes the chosen one in place or deletes it after a confirmation (not the one in use); the transcript (messages and tool cards) is rebuilt from the saved items; reasoning items are dropped when the model or endpoint differs from the one that wrote them. | A resumed session continues and answers about what came before; a file is private and a failed write never loses the previous file; opting out writes nothing; a resumed history is valid (every call has its output). Tagged v0.6.1. |
+| 9b (done, v0.6.1; after v0.11.1 only the newest 50 of a directory are kept) | Sessions. Every conversation is saved automatically after each turn (JSON in `$XDG_STATE_HOME/chiron/sessions/`, directory `0700`, files `0600`, written atomically; opt out with `sessions: false` or `--no-save`); `--resume` resumes the latest session of this directory and `--resume ID` a named one (v0.6.1 had `--continue` for the first; it was folded into `--resume` after v0.7.0; `--no-save` and `--resume ID` were removed after v0.14.0), `/sessions` opens a list of this directory's sessions that resumes the chosen one in place or deletes it after a confirmation (not the one in use); the transcript (messages and tool cards) is rebuilt from the saved items; reasoning items are dropped when the model or endpoint differs from the one that wrote them. | A resumed session continues and answers about what came before; a file is private and a failed write never loses the previous file; opting out writes nothing; a resumed history is valid (every call has its output). Tagged v0.6.1. |
 | 9c (done, v0.6.2) | Input niceties. Prompt history: **Up and Down recall earlier prompts** while the input is empty (or holds an unedited recalled prompt), persisted in a private file (about 1,000 entries), with Ctrl-R search; this replaces Up/Down line scrolling, which goes back to PgUp/PgDn and the mouse wheel (a queued prompt is still taken back first by Up); `$EDITOR` for a long prompt (`tea.ExecProcess`); Ctrl-Z suspend (`tea.Suspend`). | Up and Down walk through the history and back to the draft; a recalled prompt can be edited; history survives a restart and holds no duplicates in a row; Ctrl-R finds an old prompt; the editor's text comes back as the prompt; the live end-to-end check is updated for the changed keys. Tagged v0.6.2. |
 
 ## 8. Open items
