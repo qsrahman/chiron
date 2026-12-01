@@ -15,6 +15,11 @@ All notable changes to the codebase are documented in this file. Format follows 
     broken is no longer supported.
   - `--resume ID`: `--resume` resumes the latest conversation of the directory; pick another with `/sessions`.
 
+### Changed
+
+- Dependencies updated, among them Bubble Tea 2.2.0, Bubbles 2.2.2, chroma 2.27.0 (code highlighting), openai-go
+  3.109.0 and the MCP go-sdk 1.9.0.
+
 ## [0.14.0] - 2026-11-30
 
 ### Added
