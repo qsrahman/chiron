@@ -154,6 +154,7 @@ func TestResolvePrecedence(t *testing.T) {
 		{"the key from the environment wins over the file", file, "env-key", "", withEnvKey},
 		{"--model wins over the file", file, "", "flag-model", withModel},
 		{"sessions can be turned off in the file", File{Sessions: new(false)}, "", "", Config{Model: DefaultModel}},
+		{"tracing can be turned on in the file", File{Trace: true}, "", "", Config{Sessions: true, Model: DefaultModel, Trace: true}},
 		{"private addresses can be allowed in the file", File{AllowPrivateFetch: true}, "", "",
 			Config{Sessions: true, Model: DefaultModel, AllowPrivateFetch: true}},
 	}

@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first for goals, decisions and the phase table.
 ## Layout
 
 ```
-cmd/chiron/     main: flags, wiring, -p mode
+cmd/chiron/     main: flags, wiring, -p mode, the trace log
 internal/config/    config file, env and flag precedence
 internal/agent/     loop, events, history, system prompt (no UI imports)
 internal/tools/     Tool interface, MustNew, Registry, the todo list and its tool, the file, shell and web tools (descriptions in descriptions/*.md)
@@ -158,6 +158,10 @@ text from a redraw, no leftover stand-in character, no banner.
   the scenarios of PLAN.md section 5.7; run them after changing a tool description or the prompt's rules about tools.
   Their shell and web tools are stand-ins with the real definitions that run and reach nothing: never let an
   evaluation run a command a model wrote or fetch an address it chose.
+- **Trace log.** `cmd/chiron/trace.go` wraps the agent (`tracedAgent`) and records the events passing from `Send`, and
+  `Compact`. A new event type needs a case in `traceLog.event` (a test reads `events.go` and fails without one); a new
+  method of `tui.Agent` that changes the conversation by calling the model needs an override. Records are the fields of
+  `traceRecord`, never an event marshalled as it is. A log failure becomes one notice and never ends a run.
 - **`agent.Send` contract:** the caller must read the returned channel until it closes (the last event is `Done`
   or `Error`); cancel the context to stop early. History changes only when a turn succeeds.
 - **TUI conventions.** Bubble Tea copies the model on every `Update`, so keep it a plain value: no

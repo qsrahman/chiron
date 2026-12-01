@@ -386,6 +386,7 @@ Every key is optional. A complete example:
   "max_context_tokens": 65536,
   "auto_compact": false,
   "sessions": true,
+  "trace": false,
   "mcpServers": {
     "context7": {
       "url": "https://mcp.context7.com/mcp",
@@ -418,6 +419,7 @@ Every key is optional. A complete example:
 | `auto_compact` | bool | `false` | Summarise old turns by itself when the budget is still exceeded. `/compact` does it on demand. |
 | `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing. |
 | `allow_private_fetch` | bool | `false` | Let `web_fetch` reach loopback, private and reserved addresses, on any port (see [Web tools](#web-tools)). |
+| `trace` | bool | `false` | Write what each run does to a private log file (see [Trace log](#trace-log)). |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -519,6 +521,28 @@ atomically: a failed write leaves the previous one. A conversation that never go
   prompts, one JSON string a line, no repeats in a row, and a prompt that starts with a space is not remembered, as in a
   shell, for what should leave no trace), and follows the same switch: with sessions off, prompts are
   remembered for the current run only.
+
+## Trace log
+
+With `"trace": true` in the config file, chiron writes down what each run does, to explain afterwards why it did it.
+It is off by default.
+
+- **Where:** `$XDG_STATE_HOME/chiron/traces/` (`~/.local/state/chiron/traces/`), one private file (`0600`) a run, in a
+  private directory, named by its start time and made with the first record. Only the newest 50 are kept.
+- **What:** one JSON object a line, each with a `time` (UTC) and a `type`: `prompt` (with the model), `tool_started`,
+  `tool_finished` (with the outcome and the whole result), `approval_requested`, `reply` (the text the model streamed,
+  written whole; a reply that is tried again is dropped), `usage` (token counts of a model call), `todos`, `retry`,
+  `notice`, `compact` (a `/compact`), `done` and `error`. `-p` runs are traced too.
+- **What not:** the requests sent to the model are not recorded, nor when they started, and an approval shows only that
+  it was asked and, from the call's outcome, whether the call ran; not whether you allowed it for the session.
+- **Privacy:** the files hold your prompts, the arguments and results of tools and the model's replies, whatever secrets
+  are in them. Delete them when you are done. The API key in your config is not written.
+
+```json
+{"time":"2026-12-01T10:15:02.114Z","type":"tool_started","call":"c1","name":"shell","arguments":"{\"command\":\"go test ./...\"}"}
+```
+
+A log that cannot be written is reported once and given up; the run goes on.
 
 ## Safety
 

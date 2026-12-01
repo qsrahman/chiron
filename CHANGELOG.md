@@ -4,6 +4,11 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Added
+
+- `"trace": true` in the config file writes what each run does (prompts, tool calls and results, replies, token counts,
+  notices and errors) to a private JSON-lines file under the state directory. Off by default; the newest 50 are kept.
+
 ### Removed
 
 - **Settings that had another home.** An old config file or script that uses one now stops with an error.

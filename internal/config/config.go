@@ -51,6 +51,9 @@ type File struct {
 	// AllowPrivateFetch lets web_fetch reach loopback and private addresses, which it refuses by default.
 	AllowPrivateFetch bool `json:"allow_private_fetch"`
 
+	// Trace writes what each run does (prompts, tool calls and results, replies, token counts) to a private log file.
+	Trace bool `json:"trace"`
+
 	// MCPServers are the MCP servers to start, by name.
 	MCPServers map[string]MCPServer `json:"mcpServers"`
 }
@@ -152,6 +155,7 @@ type Config struct {
 	Sessions         bool
 
 	AllowPrivateFetch bool
+	Trace             bool
 
 	MCPServers map[string]MCPServer
 }
@@ -280,6 +284,7 @@ func Resolve(file File, path string, apiKeyEnv string, model string) (Config, er
 		Sessions:         file.Sessions == nil || *file.Sessions,
 
 		AllowPrivateFetch: file.AllowPrivateFetch,
+		Trace:             file.Trace,
 	}, nil
 }
 

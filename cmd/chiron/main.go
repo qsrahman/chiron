@@ -128,6 +128,18 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		return err
 	}
 
+	// What the front-end talks to: the agent, or the agent with a log of what it does.
+	var front tui.Agent = a
+	if cfg.Trace {
+		if stateDir, err := config.StateDir(); err != nil {
+			fmt.Fprintln(stderr, "chiron: warning: no trace log:", err)
+		} else {
+			log := newTraceLog(stateDir)
+			defer log.close()
+			front = tracedAgent{Agent: a, log: log}
+		}
+	}
+
 	// The servers start in the background, and the agent gets their tools once they have answered.
 	hub := startMCP(ctx, cfg, opts.noMCP)
 	var mcpc *mcpControl
@@ -140,7 +152,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		if mcpc != nil {
 			reportMCP(mcpc.connect(), stderr)
 		}
-		return runPrompt(ctx, a, opts.prompt, stdout, stderr)
+		return runPrompt(ctx, front, opts.prompt, stdout, stderr)
 	}
 	info := tui.Info{
 		WorkDir: workDir,
@@ -153,7 +165,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	if mcpc != nil {
 		info.Startup, info.Servers = mcpc.connect, mcpc
 	}
-	return tui.Run(a, info)
+	return tui.Run(front, info)
 }
 
 // loadConfig reads the config file and applies the key from the environment and the flags.
@@ -173,10 +185,15 @@ func loadConfig(path, model string, warn io.Writer) (config.Config, error) {
 	return config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), model)
 }
 
+// sender is what a -p run needs of the agent.
+type sender interface {
+	Send(ctx context.Context, text string) <-chan agent.Event
+}
+
 // runPrompt sends one prompt and streams the answer to w. After a retry the text of the failed attempt has
 // already been written, so the answer can start over; the notice goes to stderr to say so. Nobody can answer an
 // approval request here, so a call that needs one is denied (the model is told) unless --yes allowed everything.
-func runPrompt(ctx context.Context, a *agent.Agent, prompt string, w, notices io.Writer) error {
+func runPrompt(ctx context.Context, a sender, prompt string, w, notices io.Writer) error {
 	var failure error
 	for event := range a.Send(ctx, prompt) {
 		switch e := event.(type) {

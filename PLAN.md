@@ -882,6 +882,10 @@ again and the turn finished (`TestRealAPICutOff`).
 - `reasoning_effort` (Phase 3.7): `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; unset sends none,
   because non-reasoning models reject it. `/effort` changes it in the chat.
 - `allow_private_fetch` (Phase 8): `true` lets `web_fetch` reach loopback and private addresses, on any port.
+- `trace` (after v0.14.0, default false): a JSON-lines log of each run in `$XDG_STATE_HOME/chiron/traces/`, the newest
+  50 kept. It is a wrapper in `cmd/chiron` around `Send` and `Compact` that watches the event stream, so the agent and
+  the TUI do not know of it. The price: no record of a request or its start; if timing is needed, add an event for the
+  start of a request rather than a second path into the log. One key and no flag.
 - **Removed after v0.14.0**, because each had another home: the flags `--base-url`, `--reasoning-effort` (which also
   took `default`), `--no-save` and `--streaming`/`--no-streaming`, the keys `builtin_tools` and `streaming` (with the
   non-streaming request path; replies are always streamed), and the ID of `--resume` (with the lookup of a session by
