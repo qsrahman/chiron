@@ -4,7 +4,7 @@ A terminal AI coding agent in Go. It uses the OpenAI Responses API and a Bubble 
 files, runs shell commands and reads and searches the web with its own tools, takes more tools from MCP servers you
 configure, and keeps its own todo list.
 
-> **Status: v0.14.0.** You can chat with the model in a terminal UI or send a single prompt from the command line, let
+> **Status: v0.15.0.** You can chat with the model in a terminal UI or send a single prompt from the command line, let
 > it read and change files in the directory you start it in, run commands, and fetch and search web pages (every change,
 > command and search asks for your approval, as does every fetch of an address you did not write), give it more tools by
 > configuring MCP servers, resume and manage saved sessions, and watch the model's todo list. See [PLAN.md](PLAN.md).

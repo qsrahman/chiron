@@ -4,6 +4,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-01
+
 ### Added
 
 - `"trace": true` in the config file writes what each run does (prompts, tool calls and results, replies, token counts,
