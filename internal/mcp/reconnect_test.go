@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/qsrahman/chiron/internal/config"
 )
 
@@ -196,5 +198,135 @@ func TestNotesCarryOnlyWhatWasAskedForAndAreCut(t *testing.T) {
 	long := &Hub{servers: []*server{{name: "wordy", cfg: config.MCPServer{Instructions: true}, notes: strings.Repeat("é", 5000)}}}
 	if got := long.Notes(); len(got) != 1 || len([]rune(got[0].Text)) > maxNoteLength+10 || !strings.HasSuffix(got[0].Text, "[cut]") {
 		t.Errorf("a long note was not cut: %d characters", len([]rune(got[0].Text)))
+	}
+}
+
+// Reconnecting closes the session before, whose watcher may report its end only once the new start is under way.
+// Only the race detector sees a fault here.
+func TestAStartDoesNotRaceWithTheWatcherOfTheSessionBefore(t *testing.T) {
+	clientSide, serverSide := sdk.NewInMemoryTransports()
+	serverSession, err := newTestServer().Connect(context.Background(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverSession.Close() })
+	s := &server{name: "docs"}
+	before := &sdk.ClientSession{}
+	stop := make(chan struct{})
+	var watcher sync.WaitGroup
+	watcher.Go(func() {
+		for {
+			s.markDead(before)
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	})
+
+	s.attach(context.Background(), clientSide, "test")
+
+	close(stop)
+	watcher.Wait()
+	t.Cleanup(s.stop)
+	if s.err != nil || s.dead {
+		t.Errorf("err %v, dead %v: the end of an old session is nothing to the new one", s.err, s.dead)
+	}
+}
+
+// reconnecting starts a reconnect of the server and returns once it is under way: it has asked for its environment.
+func reconnecting(t *testing.T, h *Hub, name string, asked <-chan struct{}) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = h.Reconnect(context.Background(), name)
+	}()
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reconnect did not start")
+	}
+	return done
+}
+
+// Quitting during /reconnect must neither wait for a server that does not answer nor leave one running.
+func TestCloseEndsAReconnectAndLeavesNoSession(t *testing.T) {
+	for _, mode := range []string{"hang", "serve"} {
+		for _, delay := range []time.Duration{0, 5 * time.Millisecond, 50 * time.Millisecond} {
+			t.Run(mode+" "+delay.String(), func(t *testing.T) {
+				env := &switchable{vars: map[string]string{"MODE": "serve"}}
+				asked := make(chan struct{}, 100)
+				lookup := func(name string) (string, bool) {
+					select {
+					case asked <- struct{}{}:
+					default:
+					}
+					return env.lookup(name)
+				}
+				h := startHub(t, map[string]config.MCPServer{"s": modal(nil)}, Options{Lookup: lookup, Timeout: 5 * time.Second})
+				for len(asked) > 0 {
+					<-asked
+				}
+				env.set("MODE", mode)
+				done := reconnecting(t, h, "s", asked)
+				time.Sleep(delay)
+				began := time.Now()
+
+				h.Close()
+
+				if took := time.Since(began); took > 3*time.Second {
+					t.Errorf("Close took %v", took)
+				}
+				select {
+				case <-done:
+				case <-time.After(500 * time.Millisecond):
+					t.Fatal("the reconnect goes on after Close")
+				}
+				// The session itself is asked: a call through the tool would start the server again.
+				if session := h.servers[0].session; session != nil {
+					if _, err := session.ListTools(context.Background(), nil); err == nil {
+						t.Error("a server is still connected after Close")
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestReconnectAfterCloseStartsNothing(t *testing.T) {
+	h := startHub(t, map[string]config.MCPServer{"s": stdio("serve", nil)}, Options{Timeout: 5 * time.Second})
+	h.Close()
+	before := h.servers[0].session
+
+	err := h.Reconnect(context.Background(), "s")
+
+	if err == nil || h.servers[0].session != before {
+		t.Errorf("err = %v, new session %v", err, h.servers[0].session != before)
+	}
+}
+
+// Close may come before the reconnect has even ended the old session: it must not go on to start a new one.
+func TestCloseAsAReconnectBeginsLeavesNoSession(t *testing.T) {
+	for _, delay := range []time.Duration{time.Millisecond, 20 * time.Millisecond, 100 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			h := startHub(t, map[string]config.MCPServer{"s": stdio("serve", nil)}, Options{Timeout: 5 * time.Second})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = h.Reconnect(context.Background(), "s")
+			}()
+			time.Sleep(delay)
+
+			h.Close()
+			<-done
+
+			if session := h.servers[0].session; session != nil {
+				if _, err := session.ListTools(context.Background(), nil); err == nil {
+					t.Error("a server is still connected after Close")
+				}
+			}
+		})
 	}
 }

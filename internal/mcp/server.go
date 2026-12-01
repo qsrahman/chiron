@@ -27,6 +27,7 @@ type server struct {
 	name string
 	cfg  config.MCPServer
 	opts Options
+	life context.Context // the hub's: once it has ended the server is not started again
 
 	source   string // how it is run, for the approval prompt: the command line as configured, or the host
 	logPath  string // where a stdio server's error output goes
@@ -117,7 +118,9 @@ func (s *server) attach(ctx context.Context, transport sdk.Transport, version st
 		s.err = err
 		return
 	}
+	s.mu.Lock() // the watcher of the session before may only now be reporting its end
 	s.session = session
+	s.mu.Unlock()
 	s.notes = session.InitializeResult().Instructions
 	for tool, err := range session.Tools(ctx, nil) {
 		if err != nil {
@@ -180,10 +183,14 @@ func (s *server) markDead(session *sdk.ClientSession) {
 // live returns the session to call, starting the server again first if its connection was lost. A call that was
 // already sent when the connection broke is not repeated, since it may have done part of its work; this is the next
 // one. Restarting does not change the tools offered: if the server no longer has one, that call fails with the
-// server's own error.
+// server's own error. Once the hub is being closed nothing is started, and a start under way is ended: Close waits for
+// the lock held here before it stops the server.
 func (s *server) live(ctx context.Context) (*sdk.ClientSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.life.Err() != nil {
+		return nil, fmt.Errorf("the server %s has been closed", s.name)
+	}
 	if !s.dead {
 		return s.session, nil
 	}
@@ -200,6 +207,7 @@ func (s *server) live(ctx context.Context) (*sdk.ClientSession, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.startupTimeout(s.opts))
 	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
 	transport, err := s.transport(true)
 	if err != nil {
 		return nil, fmt.Errorf("starting %s again: %w", s.name, err)

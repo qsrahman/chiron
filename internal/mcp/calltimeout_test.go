@@ -26,7 +26,7 @@ func slowTool(t *testing.T, cfg config.MCPServer) *tool {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	s := &server{name: "slow", cfg: cfg}
+	s := &server{name: "slow", cfg: cfg, life: context.Background()}
 	s.attach(context.Background(), clientSide, "test")
 	if s.err != nil {
 		t.Fatal(s.err)

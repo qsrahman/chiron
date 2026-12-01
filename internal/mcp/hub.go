@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -56,10 +57,13 @@ const maxNoteLength = 4000
 type Hub struct {
 	servers []*server // sorted by name
 	done    chan struct{}
-	cancel  context.CancelFunc // ends the startup of servers that are still starting
+	life    context.Context    // ended by Close; every start of a server stops with it
+	cancel  context.CancelFunc // ends life
 	opts    Options
-	names   []string        // every configured server, enabled or not, for error messages
-	off     map[string]bool // the servers that are disabled
+	// reconnecting is held by Reconnect and by Close, so that Close stops only servers that are no longer being started.
+	reconnecting sync.Mutex
+	names        []string        // every configured server, enabled or not, for error messages
+	off          map[string]bool // the servers that are disabled
 }
 
 // Start launches every enabled server and returns at once. All of them start in parallel, each with its own
@@ -67,23 +71,21 @@ type Hub struct {
 // stop the others.
 func Start(ctx context.Context, cfgs map[string]config.MCPServer, o Options) *Hub {
 	h := &Hub{done: make(chan struct{}), opts: o, names: slices.Sorted(maps.Keys(cfgs)), off: map[string]bool{}}
+	h.life, h.cancel = context.WithCancel(ctx)
 	for _, name := range h.names {
 		if cfgs[name].IsEnabled() {
-			h.servers = append(h.servers, &server{name: name, cfg: cfgs[name]})
+			h.servers = append(h.servers, &server{name: name, cfg: cfgs[name], life: h.life})
 		} else {
 			h.off[name] = true
 		}
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
-	h.cancel = cancel
 	var wg sync.WaitGroup
 	for _, s := range h.servers {
-		wg.Go(func() { s.startWithin(ctx, o) })
+		wg.Go(func() { s.startWithin(h.life, o) })
 	}
 	go func() {
 		wg.Wait()
-		cancel()
 		close(h.done)
 	}()
 	return h
@@ -123,9 +125,18 @@ func (h *Hub) Notes() []Note {
 
 // Reconnect starts servers afresh, once the first start has finished (so that what failed is known): the named one,
 // whatever its state, or with no name every server that failed or lost its connection. A server that was too slow
-// the first time joins this way. How each one fared is in Status. The caller must make sure no call is running.
+// the first time joins this way. How each one fared is in Status. The caller must make sure no call is running. Close
+// ends a reconnect, and after it there is none.
 func (h *Hub) Reconnect(ctx context.Context, name string) error {
 	h.Wait()
+	h.reconnecting.Lock()
+	defer h.reconnecting.Unlock()
+	if h.life.Err() != nil {
+		return errors.New("the MCP servers have been closed")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(h.life, cancel)()
 	var targets []*server
 	if name != "" {
 		i := slices.IndexFunc(h.servers, func(s *server) bool { return s.name == name })
@@ -196,11 +207,13 @@ func (h *Hub) Tools(builtin []string) ([]tools.Tool, []string) {
 	return list, notices
 }
 
-// Close ends every session, in parallel: stopping one can take a few seconds. A server that is still starting is
-// told to give up first.
+// Close ends every session, in parallel: stopping one can take a few seconds. A server that is still starting, at
+// first or again, is told to give up first.
 func (h *Hub) Close() {
 	h.cancel()
 	<-h.done
+	h.reconnecting.Lock()
+	defer h.reconnecting.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range h.servers {
 		wg.Go(s.stop)

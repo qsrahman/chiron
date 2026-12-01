@@ -91,7 +91,7 @@ func connected(t *testing.T, name string) *server {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	s := &server{name: name, source: "in memory"}
+	s := &server{name: name, source: "in memory", life: context.Background()}
 	s.attach(context.Background(), clientSide, "test")
 	if s.err != nil {
 		t.Fatal(s.err)

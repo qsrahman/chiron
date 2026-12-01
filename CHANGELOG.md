@@ -10,6 +10,9 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ### Fixed
 
+- `/reconnect` could race with the end of the connection it replaced.
+- Quitting during `/reconnect`, or during a tool call that was starting a lost server again, did not cancel the start,
+  and a server could stay connected, or be started, after shutdown.
 - A crash or a killed terminal lost the whole of the turn in progress, with the record of the commands and edits it had
   already run. A turn is now also saved before its tool calls run and after them.
 
