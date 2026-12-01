@@ -20,7 +20,7 @@ configure, and keeps its own todo list.
 ## Build and run
 
 ```bash
-go build -o chiron ./cmd/chiron
+go build -o chiron ./cmd/chiron                       # or: go install ./cmd/chiron
 export OPENAI_API_KEY=...
 ./chiron                                              # interactive chat
 ./chiron -p "Explain what a goroutine is in two sentences"   # one prompt, answer on stdout
@@ -46,6 +46,7 @@ Type `/` in the chat to list them; Up/Down choose, Tab completes, Esc closes. Th
 | `/retry` | Send the last prompt again |
 | `/copy [code]` | Copy the last answer, or its last code block, to the clipboard (through the terminal, which must support OSC 52; control characters are removed first) |
 | `/context` | Estimated size of the instructions, tools, summary and history, and how much of the budget is used |
+| `/config` | The settings in force: those of the conversation, then those chiron was started with. Of the server it shows scheme and host, of the API key only where it came from, of MCP servers their names |
 | `/compact [focus]` | Summarize the oldest turns with the model to free context; `focus` says what the summary must keep |
 | `/sessions` | Choose one of the saved conversations of this directory and resume it in place of this one, or delete one (`d`, then `y`) |
 | `/summary` | Show the summary that stands for the oldest turns |
@@ -355,7 +356,12 @@ chiron [options]
 | `--no-mcp` | | Start none of the MCP servers of the config file. |
 | `--no-builtin` | | Leave out the built-in file, shell and web tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
-| `--version` | | Print the version and exit. |
+| `--version` | | Print the version and exit: the tag a release was installed at, a version made from the commit for a build in a checkout (`+dirty` with uncommitted changes), or what `-ldflags "-X main.version=..."` set. |
+
+With `-p`, standard output holds the answer alone. Standard error gets the notices and a line for each tool call and
+how it ended (`[tool shell {"command":"go test ./..."}]`, then `[tool shell: ok]`, `failed: ...`, `denied` or
+`cancelled`), cut to 200 characters. The lines show the arguments, so keep them out of logs that others read if a call
+may hold a secret.
 
 Single or double dash both work (`-model` is `--model`). A stray argument is an error (exit status 2). There is no
 `--api-key` flag, on purpose: keys given on the command line leak through shell history and process lists.
@@ -559,4 +565,6 @@ confinement of the file tools does not hold for them.
 
 ## Development
 
-See [AGENTS.md](AGENTS.md).
+See [AGENTS.md](AGENTS.md). GitHub Actions runs the formatting, module, vet and race tests on Linux and macOS for
+every push to `main` and every pull request, and a vulnerability scan with them and once a week. Dependabot proposes
+updates weekly. The live check is not part of it.

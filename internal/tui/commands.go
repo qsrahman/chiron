@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -46,6 +47,7 @@ func commandList() []command {
 		{name: "/sessions", description: "Choose a saved session of this directory to resume", run: (*Model).sessionsCommand},
 		{name: "/summary", description: "Show the summary that stands for the oldest turns", run: (*Model).summaryCommand},
 		{name: "/context", description: "Show how much of the context budget is used", run: (*Model).contextCommand},
+		{name: "/config", description: "Show the settings in force", run: (*Model).configCommand},
 	}
 	slices.SortFunc(list, func(a, b command) int { return strings.Compare(a.name, b.name) })
 	return list
@@ -371,6 +373,26 @@ func (m *Model) contextCommand(string) (tea.Cmd, error) {
 		rows = append(rows, [2]string{"last request", "not known yet"})
 	}
 	m.sayTable(rows)
+	return nil, nil
+}
+
+// configCommand lists the settings in force: first those of the conversation, which the commands can change, then
+// those the program was started with.
+func (m *Model) configCommand(string) (tea.Cmd, error) {
+	s := m.agent.Settings()
+	onOff := map[bool]string{false: "off", true: "on"}
+	approvals := "asked for"
+	if s.AutoApprove {
+		approvals = "every call is allowed (--yes)"
+	}
+	rows := [][2]string{
+		{"model", s.Model},
+		{"reasoning_effort", cmp.Or(s.ReasoningEffort, "model default")},
+		{"max_context_tokens", count(s.MaxContextTokens)},
+		{"auto_compact", onOff[s.AutoCompact]},
+		{"approvals", approvals},
+	}
+	m.sayTable(append(rows, m.info.Config...))
 	return nil, nil
 }
 

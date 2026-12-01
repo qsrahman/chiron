@@ -144,6 +144,8 @@ func validateServers(servers map[string]MCPServer, path string) error {
 
 // Config is the resolved configuration used to build the API client and the agent.
 type Config struct {
+	File string // the config file that was read, "" if there was none; Resolve leaves it to the caller
+
 	Model           string
 	BaseURL         string
 	APIKey          string

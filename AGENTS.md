@@ -25,7 +25,8 @@ go test ./...
 go test -race ./...   # required whenever concurrency code changes
 ```
 
-Build, vet and test must pass before a commit.
+Build, vet and test must pass before a commit. CI (`.github/workflows/ci.yml`) runs them with the race detector on
+Linux and macOS, plus `gofmt`, `go mod tidy -diff` and `govulncheck`.
 
 Fuzz tests (`fuzz_test.go` in a package) run their seed inputs as part of `go test`. To search for new inputs, run one
 target at a time; a failing input is written to the package's `testdata/fuzz/`, and is committed with its fix:
@@ -197,6 +198,8 @@ text from a redraw, no leftover stand-in character, no banner.
   colours after every token, so the band colour is put back after each reset). Fences inside list items stay with
   glamour. Lines are wrapped after a hyphen, which splits `--config`: `keepHyphenated` swaps the hyphens inside words
   for a stand-in before rendering and they are swapped back last (after the list items are re-wrapped).
+- **`/config`** shows what `cmd/chiron/settings.go` puts in `tui.Info.Config`, after the agent's own settings. A new
+  config key gets a row there, and nothing secret ever does: no key, URL path, header or environment value.
 - **Slash commands.** A command is one entry of `commandList` in `internal/tui/commands.go` (name, usage,
   one-line description, optional argument list, handler); adding one needs no other change, and `/help` and the
   suggestion list pick it up. The TUI talks to the agent through the `tui.Agent` interface, so a new command that

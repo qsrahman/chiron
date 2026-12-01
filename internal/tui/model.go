@@ -60,6 +60,10 @@ type Info struct {
 
 	// HistoryPath is the file the sent prompts are kept in; empty keeps them for this run only.
 	HistoryPath string
+
+	// Config is what /config shows besides the settings of the conversation: a name and a value each, with nothing
+	// secret in them.
+	Config [][2]string
 }
 
 // ServerInfo says how one MCP server is doing.

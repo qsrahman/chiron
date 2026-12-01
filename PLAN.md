@@ -132,6 +132,10 @@ Tests never touch the network. `openai-go` accepts `option.WithBaseURL`, so test
 `httptest` server that replays scripted SSE fixtures. The TUI is tested through its `Update` function with
 synthetic messages. Real-API checks are manual and documented in the README.
 
+CI (`.github/workflows/ci.yml`, after v0.14.0) runs `gofmt`, `go mod tidy -diff`, `go vet` (the integration tag too)
+and `go test -race` on Linux and macOS, prints the coverage without a minimum, and runs `govulncheck` on each push and
+weekly. Dependabot proposes module and action updates. No CI step calls a model.
+
 ### 4.5 Approvals, queue and cards (Phase 4a)
 
 - **Which calls ask:** every call to a tool whose `ReadOnly()` is false. Read-only tools never ask and keep running
@@ -343,6 +347,9 @@ From muagent's `commands.py`, the completer in `repl.py` and `tests/test_command
     level is rejected with the list of valid ones.
   - `/context` rows: instructions, tools (N), history, total (marked `~` while estimated, or "counted by the server"
     when the server's count of the last request still holds), last request.
+  - `/config` (after v0.14.0) lists model, effort, budget, `auto_compact` and approvals from the agent, then the rows
+    the front-end was given at start (`tui.Info.Config`, built in `cmd`), which hold no secret: scheme and host of the
+    server, where the key came from, MCP server names.
   - `/help` lists every registered command, sorted, in aligned columns wrapped to the width, then the keys that work.
   - `/tools` (4a.1): groups tools into run without asking, allowed this session, ask first; `Tools: none` when empty.
   - `/servers` and `/reconnect` (4b.2): see section 4.6.

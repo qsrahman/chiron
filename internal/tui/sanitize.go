@@ -30,6 +30,9 @@ func sanitize(text string) string {
 	return unsafeText.ReplaceAllString(strings.ToValidUTF8(text, "\uFFFD"), "")
 }
 
+// Sanitize is sanitize for other front-ends: text from the model, a tool or a server, made safe to write to a terminal.
+func Sanitize(text string) string { return sanitize(text) }
+
 // entity is anything html.UnescapeString may read as a character reference, with or without its semicolon.
 var entity = regexp.MustCompile(`&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);?`)
 

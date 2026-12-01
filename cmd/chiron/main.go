@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/openai/openai-go/v3"
@@ -24,8 +26,8 @@ import (
 	"github.com/qsrahman/chiron/internal/tui"
 )
 
-// version is overridden at build time: -ldflags "-X main.version=v0.1.0".
-var version = "dev"
+// version can be set at build time: -ldflags "-X main.version=v0.1.0". Otherwise main takes it from the build.
+var version string
 
 // openAIBaseURL is used when no base_url is configured. It is always passed to the client explicitly: the SDK
 // would otherwise read OPENAI_BASE_URL itself, which would let a project's environment redirect the key and
@@ -33,10 +35,25 @@ var version = "dev"
 const openAIBaseURL = "https://api.openai.com/v1/"
 
 func main() {
+	info, _ := debug.ReadBuildInfo() // nil if there is none
+	version = versionOf(version, info)
+
 	// Ctrl-C cancels the running turn instead of killing the process mid-write.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// versionOf is the version the linker set, or else the one the build recorded: the module's tag for go install, and
+// for a build in a checkout a version made from the commit. "dev" if neither is known.
+func versionOf(linked string, info *debug.BuildInfo) string {
+	switch {
+	case linked != "":
+		return linked
+	case info != nil && info.Main.Version != "" && info.Main.Version != "(devel)":
+		return info.Main.Version
+	}
+	return "dev"
 }
 
 // run is separate from main so tests can call it without exiting the process.
@@ -157,6 +174,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	info := tui.Info{
 		WorkDir: workDir,
 		Branch:  agent.GitBranch(ctx, workDir),
+		Config:  settingRows(cfg, opts, os.Getenv("OPENAI_API_KEY")),
 	}
 	// The prompts you type are kept with the sessions, and by the same switch.
 	if stateDir, err := config.StateDir(); err == nil && cfg.Sessions {
@@ -182,7 +200,11 @@ func loadConfig(path, model string, warn io.Writer) (config.Config, error) {
 	if err != nil && (explicit || !errors.Is(err, fs.ErrNotExist)) {
 		return config.Config{}, err
 	}
-	return config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), model)
+	cfg, resolveErr := config.Resolve(file, path, os.Getenv("OPENAI_API_KEY"), model)
+	if err == nil {
+		cfg.File = path // it was read
+	}
+	return cfg, resolveErr
 }
 
 // sender is what a -p run needs of the agent.
@@ -190,19 +212,30 @@ type sender interface {
 	Send(ctx context.Context, text string) <-chan agent.Event
 }
 
-// runPrompt sends one prompt and streams the answer to w. After a retry the text of the failed attempt has
+// runPrompt sends one prompt and streams the answer to w, with what the tools do on notices, so that w holds the answer
+// alone. After a retry the text of the failed attempt has
 // already been written, so the answer can start over; the notice goes to stderr to say so. Nobody can answer an
 // approval request here, so a call that needs one is denied (the model is told) unless --yes allowed everything.
 func runPrompt(ctx context.Context, a sender, prompt string, w, notices io.Writer) error {
 	var failure error
+	midLine := false // the text written so far does not end a line
 	for event := range a.Send(ctx, prompt) {
 		switch e := event.(type) {
 		case agent.TextDelta:
 			fmt.Fprint(w, e.Text)
+			midLine = e.Text != "" && !strings.HasSuffix(e.Text, "\n")
 		case agent.Retry:
 			fmt.Fprintf(notices, "\n[%s]\n", e.Reason)
 		case agent.Notice:
 			fmt.Fprintf(notices, "\n[%s]\n", e.Text)
+		case agent.ToolStarted:
+			if midLine { // both streams may be one terminal
+				fmt.Fprintln(notices)
+				midLine = false
+			}
+			fmt.Fprintf(notices, "[tool %s %s]\n", oneLine(e.Name), oneLine(e.Arguments))
+		case agent.ToolFinished:
+			fmt.Fprintf(notices, "[tool %s: %s]\n", oneLine(e.Name), howItEnded(e))
 		case agent.ApprovalRequested:
 			fmt.Fprintf(notices, "\n[denied: %q; run with --yes to allow tool calls]\n", e.Summary)
 			e.Reply <- agent.Deny
@@ -213,6 +246,32 @@ func runPrompt(ctx context.Context, a sender, prompt string, w, notices io.Write
 		}
 	}
 	return failure
+}
+
+// activityWidth is the most characters of a name, of arguments or of a reason shown in one line of tool activity.
+const activityWidth = 200
+
+// oneLine makes text from the model or a tool safe and short enough for a line of a terminal.
+func oneLine(text string) string {
+	runes := []rune(strings.Join(strings.Fields(tui.Sanitize(text)), " "))
+	if len(runes) > activityWidth {
+		return string(runes[:activityWidth-1]) + "…"
+	}
+	return string(runes)
+}
+
+// howItEnded is the outcome of a call in a few words; a failed one says the first line of why.
+func howItEnded(e agent.ToolFinished) string {
+	switch e.Outcome {
+	case agent.CallFailed:
+		why, _, _ := strings.Cut(e.Output, "\n")
+		return "failed: " + oneLine(why)
+	case agent.CallDenied:
+		return "denied"
+	case agent.CallCancelled:
+		return "cancelled"
+	}
+	return "ok"
 }
 
 // newClient builds the API client. The base URL and the key are always given explicitly, so that what the
