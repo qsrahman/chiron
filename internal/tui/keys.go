@@ -38,7 +38,7 @@ func newKeyMap() keyMap {
 		suspend:   key.NewBinding(key.WithKeys("ctrl+z"), key.WithHelp("ctrl+z", "suspend")),
 		up:        key.NewBinding(key.WithKeys("up"), key.WithHelp("↑", "previous")),
 		down:      key.NewBinding(key.WithKeys("down"), key.WithHelp("↓", "next")),
-		complete:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "complete")),
+		complete:  key.NewBinding(key.WithKeys("tab", "left"), key.WithHelp("tab/←", "complete")),
 		dismiss:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close")),
 		cardNext:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "tool cards")),
 		cardPrev:  key.NewBinding(key.WithKeys("shift+tab")),

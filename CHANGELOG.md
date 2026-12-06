@@ -4,6 +4,11 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Changed
+
+- While the list of commands is open, the Left arrow completes the selected one, as Tab does. Press Esc first to move
+  the cursor with it.
+
 ## [0.15.1] - 2026-12-01
 
 ### Added

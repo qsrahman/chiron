@@ -412,6 +412,46 @@ func TestSuggestionKeys(t *testing.T) {
 	}
 }
 
+// Left completes as Tab does, while the list is open. Once it is closed (Esc, or no command typed) Left moves the
+// cursor again, which is how a typed command is edited.
+func TestLeftCompletesLikeTab(t *testing.T) {
+	press := func(m Model, code rune) Model {
+		next, _ := update(m, tea.KeyPressMsg{Code: code})
+		return next
+	}
+	m := newTestModel(&fakeAgent{})
+	m.input.SetValue("/re")
+	m = press(m, tea.KeyDown)
+	m = press(m, tea.KeyDown)
+	m = press(m, tea.KeyLeft)
+	if m.input.Value() != "/retry" {
+		t.Errorf("down, down, left gave %q, want /retry", m.input.Value())
+	}
+
+	// A value of a command is completed too.
+	m.input.SetValue("/effort h")
+	m = press(m, tea.KeyLeft)
+	if m.input.Value() != "/effort high" {
+		t.Errorf("left on /effort h gave %q, want /effort high", m.input.Value())
+	}
+
+	// Closed with Esc: the cursor moves and nothing is completed.
+	m.input.SetValue("/re")
+	m = press(m, tea.KeyEscape)
+	m = press(m, tea.KeyLeft)
+	if m.input.Value() != "/re" || m.input.Column() != 2 {
+		t.Errorf("left with the list closed: value %q, column %d; want /re and the cursor moved to 2", m.input.Value(), m.input.Column())
+	}
+
+	// Plain text has no list.
+	m.input.SetValue("hello")
+	m.input.CursorEnd()
+	m = press(m, tea.KeyLeft)
+	if m.input.Value() != "hello" || m.input.Column() != 4 {
+		t.Errorf("left in plain text: value %q, column %d; want hello and the cursor at 4", m.input.Value(), m.input.Column())
+	}
+}
+
 func TestListShrinksTheTranscript(t *testing.T) {
 	m := sized(&fakeAgent{}, 80, 24)
 	before := m.viewport.Height()

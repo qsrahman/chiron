@@ -35,7 +35,7 @@ export OPENAI_API_KEY=...
 
 ## Slash commands
 
-Type `/` in the chat to list them; Up/Down choose, Tab completes, Esc closes. They are refused while a turn runs.
+Type `/` in the chat to list them; Up/Down choose, Tab or Left completes, Esc closes (Esc also gives Left back to moving the cursor, to edit what you typed). They are refused while a turn runs.
 
 | Command | What it does |
 | --- | --- |
