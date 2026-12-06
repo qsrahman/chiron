@@ -414,3 +414,36 @@ func TestOnlyBracedNamesAreExpandedInSettings(t *testing.T) {
 		t.Errorf("model = %q, api key = %q, %v", f.Model, f.APIKey, err)
 	}
 }
+
+// At the top level auto_approve names built-in tools; the one inside an mcpServers entry covers that server's tools.
+func TestTopLevelAutoApproveIsAListOfToolNames(t *testing.T) {
+	f, err := Load(writeConfig(t, `{"auto_approve": ["write_file", "edit_file"]}`, 0o600), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Resolve(f, "config.json", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"write_file", "edit_file"}; !reflect.DeepEqual(cfg.AutoApprove, want) {
+		t.Errorf("AutoApprove = %v, want %v", cfg.AutoApprove, want)
+	}
+
+	cfg, err = Resolve(File{}, "config.json", "", "")
+	if err != nil || len(cfg.AutoApprove) != 0 {
+		t.Errorf("left out: %v, %v; want nothing allowed", cfg.AutoApprove, err)
+	}
+}
+
+func TestTopLevelAutoApproveRefusesWhatIsNotAListOfToolNames(t *testing.T) {
+	// true would allow everything, which --yes already says plainly.
+	if _, err := Load(writeConfig(t, `{"auto_approve": true}`, 0o600), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "auto_approve") {
+		t.Errorf("true: err = %v, want one naming auto_approve", err)
+	}
+	for _, name := range []string{"", " ", "a b", "x/y", "write_file,edit_file"} {
+		_, err := Resolve(File{AutoApprove: []string{name}}, "config.json", "", "")
+		if err == nil || !strings.Contains(err.Error(), "auto_approve") {
+			t.Errorf("name %q: err = %v, want one naming auto_approve", name, err)
+		}
+	}
+}

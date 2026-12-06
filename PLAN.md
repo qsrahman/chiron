@@ -131,7 +131,7 @@ on each push and weekly. Dependabot proposes updates. No CI step calls a model.
 ### 4.5 Approvals, queue and cards
 
 - **Which calls ask:** every call to a tool whose `ReadOnly()` is false, unless the tool is `Trusted` (`todo`, an
-  `auto_approve`d MCP tool), a session grant covers it, `--yes` was given, or the user's own message asks for it (a URL
+  `auto_approve`d MCP tool) or named in the top-level `auto_approve` (built-in tools only), a session grant covers it, `--yes` was given, or the user's own message asks for it (a URL
   they typed). Read-only tools never ask and run concurrently; mutating calls run one at a time, so at most one
   question is open.
 - **Validate before asking:** a call with invalid arguments, or to an unknown tool, is answered with the error and the
@@ -462,7 +462,7 @@ From OpenAI's guidance on function definitions, as ergane applied it (and trimme
 - **Precedence:** `--model` over the file; `OPENAI_API_KEY` over `api_key`; then the file, then the defaults. No other
   environment variable is read, so a project's `.envrc` cannot redirect the key and the prompts.
 - Other keys: `reasoning_effort` (unset sends none), `max_output_tokens` (unset sends no cap), `max_context_tokens`,
-  `auto_compact`, `sessions` (default true), `allow_private_fetch`, `trace`; per MCP server `enabled`, `auto_approve` (a
+  `auto_compact`, `sessions` (default true), `allow_private_fetch`, `trace`, `auto_approve` (names of built-in tools that never ask); per MCP server `enabled`, `auto_approve` (a
   list, or `true`), `tools`, `instructions`, `startup_timeout`, `call_timeout`. A server entry is stdio (`command`) or
   remote (`url`), never both. `README.md` documents each.
 - **Trace log** (`trace`, off by default): a private JSON-lines file per run, the newest 50 kept, with prompts, calls,

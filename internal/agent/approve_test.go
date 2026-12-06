@@ -266,6 +266,31 @@ func TestATrustedToolRunsWithoutAskingAndIsListedAsFree(t *testing.T) {
 	}
 }
 
+// Settings.AutoApproveTools is the config file's auto_approve: the named tools never ask, the others still do.
+func TestAToolNamedInTheSettingsRunsWithoutAskingAndOthersStillAsk(t *testing.T) {
+	log := &recorder{}
+	srv := newFakeServer(t, callsThenAnswer(
+		functionCall("c1", "write", nameArgs{"a.txt"}),
+		functionCall("c2", "other", nameArgs{"b.txt"}))...)
+	a := approvalSetup(t, srv, fakeTool("write", false, 0, log), fakeTool("other", false, 0, log))
+	a.settings.AutoApproveTools = []string{"write"}
+
+	events, asked := answering(t, a.Send(context.Background(), "go"), always(Deny))
+
+	if len(asked) != 1 || asked[0].Tool != "other" {
+		t.Fatalf("asked %+v, want one question, about other", asked)
+	}
+	if f := finished(events, "c1"); f.Outcome != CallOK || f.Output != "result a.txt" {
+		t.Errorf("write: %+v, want it to have run", f)
+	}
+	if f := finished(events, "c2"); f.Outcome != CallDenied {
+		t.Errorf("other: %+v, want it denied", f)
+	}
+	if list := a.ToolList(); !slices.Equal(list.Free, []string{"write"}) || !slices.Equal(list.Ask, []string{"other"}) {
+		t.Errorf("ToolList = %+v, want write free and other asking", list)
+	}
+}
+
 func TestToolStartedCarriesTheTitleAndTheSourceReachesThePrompt(t *testing.T) {
 	log := &recorder{}
 	inner := withPrompt{Tool: fakeTool("srv__write", false, 0, log), prompt: func(string) tools.Prompt {

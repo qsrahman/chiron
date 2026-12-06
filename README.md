@@ -177,7 +177,9 @@ group in the order the model gave them (a value of several lines sits under its 
 line), and are decoded, so what you read is what the tool receives: `&&` is shown as `&&`, not as `\u0026\u0026`. The
 details are never cut (long ones scroll with Up/Down and PgUp/PgDn) and control characters appear as visible escapes
 such as `\x1b` and `\r`, so what you allow is exactly what runs. A session grant covers the same tool with the same
-key (for example the same command) until you quit; `/tools` lists what is allowed. A denied call is reported to the
+key (for example the same command) until you quit; `/tools` lists what is allowed. To allow a built-in tool for good,
+name it in the top-level `auto_approve` of the config file (`"auto_approve": ["write_file", "edit_file"]`); there is no
+dialog for it then, so read [Safety](#safety) first. A denied call is reported to the
 model, which is told not to try again. Ctrl-C with the dialog open cancels the turn. Keys pressed in the first half
 second after the dialog opens are ignored (Ctrl-C excepted), so a prompt that appears while you type cannot be
 answered by a stray letter.
@@ -438,6 +440,7 @@ Every key is optional. A complete example:
 | `sessions` | bool | `true` | Save chat conversations (see [Sessions](#sessions)). `false` saves nothing. |
 | `allow_private_fetch` | bool | `false` | Let `web_fetch` reach loopback, private and reserved addresses, on any port (see [Web tools](#web-tools)). |
 | `trace` | bool | `false` | Write what each run does to a private log file (see [Trace log](#trace-log)). |
+| `auto_approve` | list | none | Built-in tools whose calls never ask: any of `write_file`, `edit_file`, `shell`, `web_fetch` and `web_search` (`read_file` never asks anyway). A name that is none of them, or a tool that never asks, stops chiron with a message. Ignored with `--no-builtin`. These calls still run one at a time. For an MCP server's tools use the `auto_approve` in its entry; `--yes` allows everything. |
 | `mcpServers` | object | none | MCP servers by name; see below. |
 
 Examples of the smaller settings:
@@ -572,14 +575,17 @@ A log that cannot be written is reported once and given up; the run goes on.
 
 Every file write, file edit, shell command, web search, fetch of an address you did not write, and MCP tool call asks
 for approval (see [Approvals](#approvals)), unless you allowed the
-tool for the session, passed `--yes`, or listed an MCP tool in its server's `auto_approve`. Reading a file does not
+tool for the session, passed `--yes`, listed a built-in tool in the top-level `auto_approve`, or listed an MCP tool in
+its server's `auto_approve`. Reading a file does not
 ask: the [file tools](#file-tools) are confined to the working and temporary directories, and nothing inside them is
 hidden. What `read_file` returns goes to the model's server. A server you start can do whatever its program can do,
 with the environment of chiron: review what you configure, and note that an MCP tool in `auto_approve` that reaches
 the network could send what was read elsewhere. The todo tool never asks, since it changes nothing outside chiron.
 
 Shell commands are not sandboxed and are not confined to any directory, so review them before approving: the
-confinement of the file tools does not hold for them.
+confinement of the file tools does not hold for them. Naming `shell` in `auto_approve` lets the model run any command
+without your seeing it first, and `web_fetch` and `web_search` can carry what the model has read to other servers, so
+allow those only where you accept that.
 
 ## Development
 

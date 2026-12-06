@@ -30,6 +30,10 @@ func settingRows(cfg config.Config, opts runOptions, apiKeyEnv string) [][2]stri
 	if opts.noBuiltin {
 		builtin = "off (--no-builtin)"
 	}
+	autoApprove := cmp.Or(strings.Join(cfg.AutoApprove, ", "), "none")
+	if opts.noBuiltin && len(cfg.AutoApprove) > 0 {
+		autoApprove += " (ignored: --no-builtin)" // the names are of built-in tools
+	}
 
 	return [][2]string{
 		{"config file", cmp.Or(cfg.File, "none")},
@@ -39,6 +43,7 @@ func settingRows(cfg config.Config, opts runOptions, apiKeyEnv string) [][2]stri
 		{"sessions", onOff[cfg.Sessions]},
 		{"trace", onOff[cfg.Trace]},
 		{"allow_private_fetch", onOff[cfg.AllowPrivateFetch]},
+		{"auto_approve", autoApprove},
 		{"built-in tools", builtin},
 		{"MCP servers", serverList(cfg.MCPServers, opts.noMCP)},
 	}

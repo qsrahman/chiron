@@ -28,6 +28,7 @@ func TestTheSettingsShownHoldNoSecret(t *testing.T) {
 			"off":   {Command: "run", Enabled: new(false)},
 		},
 		MaxOutputTokens: 4000, Sessions: true, Trace: true, AllowPrivateFetch: true,
+		AutoApprove: []string{"write_file", "run_command"},
 	}
 
 	got := joined(settingRows(cfg, runOptions{}, ""))
@@ -44,6 +45,7 @@ max_output_tokens=4000
 sessions=on
 trace=on
 allow_private_fetch=on
+auto_approve=write_file, run_command
 built-in tools=on
 MCP servers=docs, tools (disabled: off)`
 	if got != want {
@@ -61,6 +63,7 @@ max_output_tokens=not set
 sessions=off
 trace=off
 allow_private_fetch=off
+auto_approve=none
 built-in tools=on
 MCP servers=none`
 	if got != want {
@@ -69,11 +72,11 @@ MCP servers=none`
 }
 
 func TestTheSettingsSayWhereTheKeyAndTheSwitchesCameFrom(t *testing.T) {
-	cfg := config.Config{APIKey: "sk-env", MCPServers: map[string]config.MCPServer{"x": {Command: "run"}}}
+	cfg := config.Config{APIKey: "sk-env", AutoApprove: []string{"write_file"}, MCPServers: map[string]config.MCPServer{"x": {Command: "run"}}}
 
 	got := joined(settingRows(cfg, runOptions{noBuiltin: true, noMCP: true}, " sk-env\n"))
 
-	for _, want := range []string{"api_key=set by OPENAI_API_KEY", "built-in tools=off (--no-builtin)", "MCP servers=off (--no-mcp)"} {
+	for _, want := range []string{"api_key=set by OPENAI_API_KEY", "built-in tools=off (--no-builtin)", "MCP servers=off (--no-mcp)", "auto_approve=write_file (ignored: --no-builtin)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}

@@ -4,6 +4,13 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Added
+
+- `auto_approve` at the top level of the config file names built-in tools (`write_file`, `edit_file`, `shell`,
+  `web_fetch`, `web_search`) whose calls never ask, as the one in an `mcpServers` entry does for that server's tools.
+  A name that is no built-in tool that asks stops chiron with a message, and the list is ignored with `--no-builtin`.
+  `/config` shows it.
+
 ### Changed
 
 - While the list of commands is open, the Right arrow completes the selected one, as Tab does. Press Esc first to move

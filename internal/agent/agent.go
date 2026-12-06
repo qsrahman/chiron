@@ -19,6 +19,11 @@ type Settings struct {
 
 	MaxContextTokens int  // budget for a whole request; 0 means defaultMaxContextTokens, and Settings() returns that
 	AutoCompact      bool // summarise the oldest turns before a turn that would pass compactAt of the budget
+
+	// AutoApproveTools are tools whose calls never ask (auto_approve in the config file). The caller gives only names of
+	// built-in tools: a name picks out the tool of that name, and an MCP server's tool of the same name must not be
+	// let through by it, so main leaves the list empty when there are no built-in tools.
+	AutoApproveTools []string
 }
 
 // Agent holds one conversation. It is not safe for concurrent use: wait for the channel returned by Send to

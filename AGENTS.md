@@ -127,7 +127,10 @@ text from a redraw, no leftover stand-in character, no banner.
   conversation in the background goes through `Model.follow` with a channel of agent events, as a turn and `/compact`
   do: while `Model.events` is set nothing else may use what that work changes. Cards are selected
   with `Model.card` (`cards.go`); anything that rewrites `entries` must keep `card` valid (`/clear` resets it).
-- **Approvals.** Every call to a tool whose `ReadOnly()` is false goes through `Agent.approve` (`approve.go`)
+- **Approvals.** The top-level `auto_approve` of the config file names built-in tools that never ask
+  (`Settings.AutoApproveTools`, read by `Agent.trusts`). `trustedBuiltins` in `main` checks the names against the real
+  built-in tools and gives the agent none when there are none (`--no-builtin`): a name picks out a tool by name, and an
+  MCP server may have a `write_file` of its own, which only its own `auto_approve` may allow. Every call to a tool whose `ReadOnly()` is false goes through `Agent.approve` (`approve.go`)
   unless `Settings.AutoApprove` or a session grant covers it. A tool may implement `tools.Describer` (summary,
   details, grant key, whether the details are a diff) and `tools.Validator`, whose error text is what the model reads
   (argument errors start `invalid arguments:`); `MustNew` tools validate against their schema and refuse unknown

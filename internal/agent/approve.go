@@ -23,7 +23,7 @@ type grant struct{ tool, key string }
 func (a *Agent) approve(ctx context.Context, tool tools.Tool, call responses.ResponseFunctionToolCall, events chan<- Event) (Decision, error) {
 	p := promptFor(tool, call)
 	g := grant{call.Name, p.GrantKey}
-	if a.settings.AutoApprove || isTrusted(tool) || a.grants[g] || a.requestedByUser(tool, call.Arguments) {
+	if a.settings.AutoApprove || a.trusts(tool) || a.grants[g] || a.requestedByUser(tool, call.Arguments) {
 		return Allow, nil
 	}
 
@@ -60,6 +60,11 @@ func (a *Agent) requestedByUser(tool tools.Tool, arguments string) bool {
 	return t.RequestedByUser(arguments, messages)
 }
 
+// trusts reports that calls to the tool never ask: it says so itself (Trusted), or the settings name it.
+func (a *Agent) trusts(tool tools.Tool) bool {
+	return isTrusted(tool) || slices.Contains(a.settings.AutoApproveTools, tool.Name())
+}
+
 func isTrusted(tool tools.Tool) bool {
 	t, ok := tool.(tools.Trusted)
 	return ok && t.Trusted()
@@ -86,7 +91,7 @@ func (a *Agent) ToolList() ToolList {
 	for _, name := range a.tools.Names() {
 		tool, _ := a.tools.Get(name)
 		switch {
-		case tool.ReadOnly() || isTrusted(tool):
+		case tool.ReadOnly() || a.trusts(tool):
 			l.Free = append(l.Free, name)
 		case !a.grants[grant{name, ""}]:
 			l.Ask = append(l.Ask, name)

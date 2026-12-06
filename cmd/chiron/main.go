@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,6 +124,10 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		builtins = append(files.Tools(), files.ShellTools(os.TempDir())...)
 		builtins = append(builtins, tools.WebTools(tools.WebOptions{UserAgent: "chiron/" + version, AllowPrivate: cfg.AllowPrivateFetch})...)
 	}
+	trusted, err := trustedBuiltins(cfg.AutoApprove, builtins)
+	if err != nil {
+		return err
+	}
 	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), len(builtins) > 0)
 	if err != nil {
 		return err
@@ -130,6 +136,8 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		Model:           cfg.Model,
 		ReasoningEffort: cfg.ReasoningEffort,
 		AutoApprove:     opts.autoApprove,
+
+		AutoApproveTools: trusted,
 
 		MaxOutputTokens:  cfg.MaxOutputTokens,
 		MaxContextTokens: cfg.MaxContextTokens,
@@ -184,6 +192,39 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		info.Startup, info.Servers = mcpc.connect, mcpc
 	}
 	return tui.Run(front, info)
+}
+
+// trustedBuiltins checks the names in the config file's auto_approve against the built-in tools and returns those whose
+// calls are to run without asking. A name that is none of them is an error, not a tool that goes on asking: the user
+// meant to allow something. With no built-in tools nothing is trusted, since a name would then pick out a tool of an
+// MCP server, whose own auto_approve is the way to allow those.
+func trustedBuiltins(names []string, builtins []tools.Tool) ([]string, error) {
+	if len(builtins) == 0 {
+		return nil, nil
+	}
+	asks := map[string]bool{}
+	readOnly := map[string]bool{}
+	for _, t := range builtins {
+		if t.ReadOnly() {
+			readOnly[t.Name()] = true
+		} else {
+			asks[t.Name()] = true
+		}
+	}
+	var trusted []string
+	for _, name := range names {
+		switch {
+		case asks[name]:
+			if !slices.Contains(trusted, name) {
+				trusted = append(trusted, name)
+			}
+		case readOnly[name]:
+			return nil, fmt.Errorf("auto_approve: %q never asks, so there is nothing to allow", name)
+		default:
+			return nil, fmt.Errorf("auto_approve: %q is not a built-in tool; the ones that ask are %s", name, strings.Join(slices.Sorted(maps.Keys(asks)), ", "))
+		}
+	}
+	return trusted, nil
 }
 
 // loadConfig reads the config file and applies the key from the environment and the flags.

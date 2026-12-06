@@ -51,6 +51,10 @@ type File struct {
 	// AllowPrivateFetch lets web_fetch reach loopback and private addresses, which it refuses by default.
 	AllowPrivateFetch bool `json:"allow_private_fetch"`
 
+	// AutoApprove names built-in tools whose calls never ask, such as "write_file". It is the counterpart of the
+	// auto_approve inside an mcpServers entry, which covers that server's tools; --yes allows everything.
+	AutoApprove []string `json:"auto_approve"`
+
 	// Trace writes what each run does (prompts, tool calls and results, replies, token counts) to a private log file.
 	Trace bool `json:"trace"`
 
@@ -114,6 +118,9 @@ func (a AutoApprove) Covers(tool string) bool { return a.All || slices.Contains(
 // IsEnabled reports whether the server is to be started.
 func (s MCPServer) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
 
+// toolName is what a tool may be called: the API's own rule for function names.
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 // serverName is what a server may be called: it ends up in the names of its tools.
 var serverName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -158,6 +165,8 @@ type Config struct {
 
 	AllowPrivateFetch bool
 	Trace             bool
+
+	AutoApprove []string // built-in tools whose calls never ask; main checks that they exist and could ask
 
 	MCPServers map[string]MCPServer
 }
@@ -273,6 +282,12 @@ func Resolve(file File, path string, apiKeyEnv string, model string) (Config, er
 		return Config{}, fmt.Errorf("max_context_tokens in %s must be positive, not %d", path, file.MaxContextTokens)
 	}
 
+	for _, name := range file.AutoApprove {
+		if !toolName.MatchString(name) {
+			return Config{}, fmt.Errorf("auto_approve in %s: %q is not a tool name: use letters, digits, _ and -", path, name)
+		}
+	}
+
 	return Config{
 		Model:   cmp.Or(model, file.Model, DefaultModel),
 		BaseURL: file.BaseURL,
@@ -287,6 +302,7 @@ func Resolve(file File, path string, apiKeyEnv string, model string) (Config, er
 
 		AllowPrivateFetch: file.AllowPrivateFetch,
 		Trace:             file.Trace,
+		AutoApprove:       file.AutoApprove,
 	}, nil
 }
 
