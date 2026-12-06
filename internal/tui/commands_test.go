@@ -412,9 +412,9 @@ func TestSuggestionKeys(t *testing.T) {
 	}
 }
 
-// Left completes as Tab does, while the list is open. Once it is closed (Esc, or no command typed) Left moves the
-// cursor again, which is how a typed command is edited.
-func TestLeftCompletesLikeTab(t *testing.T) {
+// Right completes as Tab does, while the list is open. Once it is closed (Esc, or no command typed) Right moves the
+// cursor again, which is how a typed command is edited. Left is never taken: it always moves the cursor.
+func TestRightCompletesLikeTab(t *testing.T) {
 	press := func(m Model, code rune) Model {
 		next, _ := update(m, tea.KeyPressMsg{Code: code})
 		return next
@@ -423,32 +423,41 @@ func TestLeftCompletesLikeTab(t *testing.T) {
 	m.input.SetValue("/re")
 	m = press(m, tea.KeyDown)
 	m = press(m, tea.KeyDown)
-	m = press(m, tea.KeyLeft)
+	m = press(m, tea.KeyRight)
 	if m.input.Value() != "/retry" {
-		t.Errorf("down, down, left gave %q, want /retry", m.input.Value())
+		t.Errorf("down, down, right gave %q, want /retry", m.input.Value())
 	}
 
 	// A value of a command is completed too.
 	m.input.SetValue("/effort h")
-	m = press(m, tea.KeyLeft)
+	m = press(m, tea.KeyRight)
 	if m.input.Value() != "/effort high" {
-		t.Errorf("left on /effort h gave %q, want /effort high", m.input.Value())
+		t.Errorf("right on /effort h gave %q, want /effort high", m.input.Value())
 	}
 
-	// Closed with Esc: the cursor moves and nothing is completed.
+	// Left edits: it moves the cursor and completes nothing.
+	m.input.SetValue("/re")
+	m = press(m, tea.KeyLeft)
+	if m.input.Value() != "/re" || m.input.Column() != 2 {
+		t.Errorf("left with the list open: value %q, column %d; want /re and the cursor moved to 2", m.input.Value(), m.input.Column())
+	}
+
+	// Closed with Esc: Right moves the cursor too, and nothing is completed.
 	m.input.SetValue("/re")
 	m = press(m, tea.KeyEscape)
 	m = press(m, tea.KeyLeft)
-	if m.input.Value() != "/re" || m.input.Column() != 2 {
-		t.Errorf("left with the list closed: value %q, column %d; want /re and the cursor moved to 2", m.input.Value(), m.input.Column())
+	m = press(m, tea.KeyRight)
+	if m.input.Value() != "/re" || m.input.Column() != 3 {
+		t.Errorf("right with the list closed: value %q, column %d; want /re and the cursor back at 3", m.input.Value(), m.input.Column())
 	}
 
 	// Plain text has no list.
 	m.input.SetValue("hello")
 	m.input.CursorEnd()
 	m = press(m, tea.KeyLeft)
-	if m.input.Value() != "hello" || m.input.Column() != 4 {
-		t.Errorf("left in plain text: value %q, column %d; want hello and the cursor at 4", m.input.Value(), m.input.Column())
+	m = press(m, tea.KeyRight)
+	if m.input.Value() != "hello" || m.input.Column() != 5 {
+		t.Errorf("left, right in plain text: value %q, column %d; want hello and the cursor at 5", m.input.Value(), m.input.Column())
 	}
 }
 
