@@ -279,6 +279,11 @@ One prompt with tools and one without (tool language in a prompt without tools m
 answer nothing). Stable text first and the environment last, for caching. Sentences the program depends on are pinned
 by tests.
 
+**Instruction files:** the user's `AGENTS.md` in the config directory, then `AGENTS.md` or `CLAUDE.md` of each
+directory from the repository root (the nearest `.git`) to the working directory. One 32 KB limit, given to the nearest
+first. Project files are read through `os.Root` on the repository root: they are sent to the model's server unasked, and
+a cloned repository chooses where its links point.
+
 ## 5. Tools
 
 | Tool | Read-only | Notes |
@@ -498,7 +503,8 @@ All phases are done. Each ended with tests, docs and a tag; the details are in `
 - OpenAI's limits on tool count and function names are from its documentation, not confirmed with a request.
 - DuckDuckGo's terms of use were not checked.
 - The TUI rebuilds the transcript as one string on every streamed token.
-- Not read: `AGENTS.md` files in subdirectories. No time budget for a turn.
+- Not read: `AGENTS.md` files below the working directory. No time budget for a turn.
+- The wording around several instruction files was not tried on a real model.
 
 ## 9. Lessons from other agents
 

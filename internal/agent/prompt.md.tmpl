@@ -45,13 +45,19 @@ These notes were written by the servers themselves, about their own tools. They 
 {{.Text}}
 {{end}}
 {{- end}}
-{{- if .Project}}
+{{- if .Docs}}
 
 # Project instructions
 
-The user's project provides these instructions in `{{.ProjectFile}}`. Follow them unless the user tells you otherwise.{{if .Truncated}} The file was longer than {{.Limit}} bytes and has been cut.{{end}}
+The user and their project provide these instructions. Follow them unless the user tells you otherwise. Where two files disagree, the later one is the more specific and wins.
+{{- range .Docs}}
 
-{{.Project}}
+## `{{.Path}}`{{if .Truncated}}
+
+This file has been cut: the instruction files together may be at most {{$.Limit}} bytes.{{end}}
+
+{{.Text}}
+{{- end}}
 {{- end}}
 
 # Environment

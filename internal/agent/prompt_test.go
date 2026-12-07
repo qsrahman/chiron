@@ -23,7 +23,7 @@ func plainDir(t *testing.T) string {
 
 func render(t *testing.T, dir string) string {
 	t.Helper()
-	out, err := BuildInstructions(context.Background(), dir, fixedNow, false)
+	out, _, err := BuildInstructions(context.Background(), dir, "", fixedNow, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestInstructionsIncludeProjectFile(t *testing.T) {
 				}
 			}
 			out := render(t, dir)
-			if !strings.Contains(out, "# Project instructions") || !strings.Contains(out, "`"+tt.in+"`") || !strings.Contains(out, tt.want) {
+			if !strings.Contains(out, "# Project instructions") || !strings.Contains(out, tt.in+"`") || !strings.Contains(out, tt.want) {
 				t.Errorf("project file not included correctly:\n%s", out)
 			}
 			if tt.not != "" && strings.Contains(out, tt.not) {
@@ -86,7 +86,7 @@ func TestInstructionsIncludeProjectFile(t *testing.T) {
 func TestThePromptWithToolsSaysHowToShowAFileAndWhereScratchScriptsGo(t *testing.T) {
 	rules := []string{showInFullRule, scratchRule, "in more than one place, and they said neither which one nor that they mean all of them, change nothing yet"}
 	for _, hasTools := range []bool{true, false} {
-		out, err := BuildInstructions(context.Background(), plainDir(t), fixedNow, hasTools)
+		out, _, err := BuildInstructions(context.Background(), plainDir(t), "", fixedNow, hasTools)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +147,7 @@ func TestGitSummary(t *testing.T) {
 
 func renderWith(t *testing.T, dir string, hasTools bool) string {
 	t.Helper()
-	out, err := BuildInstructions(context.Background(), dir, fixedNow, hasTools)
+	out, _, err := BuildInstructions(context.Background(), dir, "", fixedNow, hasTools)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestServerNotesAreFramedAndPlacedBetweenTheGuidanceAndTheProjectFile(t *tes
 		t.Fatal(err)
 	}
 
-	out, err := BuildInstructions(context.Background(), dir, fixedNow, true,
+	out, _, err := BuildInstructions(context.Background(), dir, "", fixedNow, true,
 		ServerNote{Server: "docs", Text: "Search before you fetch."}, ServerNote{Server: "web", Text: "Pages are cached."})
 	if err != nil {
 		t.Fatal(err)

@@ -559,3 +559,38 @@ func TestTheSessionsKeyDecidesWhetherTheChatSaves(t *testing.T) {
 		}
 	}
 }
+
+func TestTheUsersInstructionsReachTheRequestAndARefusedProjectFileIsWarnedAbout(t *testing.T) {
+	isolate(t)
+	srv, requests := recordingServer(t)
+	useServer(t, srv.URL)
+
+	userDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "chiron")
+	outside := filepath.Join(t.TempDir(), "secret")
+	project := t.TempDir()
+	for path, text := range map[string]string{filepath.Join(userDir, "AGENTS.md"): "FROM-USER", outside: "PLANTED-SECRET"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(project, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"-p", "hi"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
+	}
+
+	instructions, _ := requests()[0]["instructions"].(string)
+	if !strings.Contains(instructions, "FROM-USER") || strings.Contains(instructions, "PLANTED-SECRET") {
+		t.Errorf("wrong instructions:\n%s", instructions)
+	}
+	if !strings.Contains(errOut.String(), "AGENTS.md was not read") {
+		t.Errorf("no warning on stderr: %q", errOut.String())
+	}
+}

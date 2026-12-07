@@ -100,7 +100,7 @@ func realAgent(t *testing.T, registry *tools.Registry) *Agent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	instructions, err := BuildInstructions(context.Background(), workDir, time.Now(), registry.Len() > 0)
+	instructions, _, err := BuildInstructions(context.Background(), workDir, "", time.Now(), registry.Len() > 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestRealAPITodo(t *testing.T) {
 					t.Fatal(err)
 				}
 				probe.SetTools(reg, probe.instructions)
-				instructions, err := BuildInstructions(context.Background(), t.TempDir(), time.Now(), true)
+				instructions, _, err := BuildInstructions(context.Background(), t.TempDir(), "", time.Now(), true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -272,7 +272,7 @@ func TestRealAPILoopNotice(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			instructions, err := BuildInstructions(context.Background(), t.TempDir(), time.Now(), true)
+			instructions, _, err := BuildInstructions(context.Background(), t.TempDir(), "", time.Now(), true)
 			if err != nil {
 				t.Fatal(err)
 			}

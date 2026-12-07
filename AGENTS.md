@@ -224,6 +224,9 @@ text from a redraw, no leftover stand-in character, no banner.
   package. `TestNoLineIsWiderThanTheTerminal` guards the layout at several widths; colours are tested in
   `theme_test.go` because the goldens have none. To see the real colours, dump `View().Content` and convert the
   ANSI to HTML.
+- **Instruction files** (`agent/projectfiles.go`) go to the model's server without a question, so a project's are
+  stat'ed and opened only through the repository's `os.Root`, and only regular files are opened. Tests pass `""` as the
+  user directory, or set `XDG_CONFIG_HOME`: never read the real one.
 - **System prompt.** The text lives in `internal/agent/prompt.md.tmpl` (embedded, `text/template`); change the
   wording there, and add new facts about the session through `promptData` in `prompt.go`. Do not mention tools
   that are not registered yet.

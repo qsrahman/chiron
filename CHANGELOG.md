@@ -10,11 +10,18 @@ All notable changes to the codebase are documented in this file. Format follows 
   `web_fetch`, `web_search`) whose calls never ask, as the one in an `mcpServers` entry does for that server's tools.
   A name that is no built-in tool that asks stops chiron with a message, and the list is ignored with `--no-builtin`.
   `/config` shows it.
+- Instructions are also read from your own `~/.config/chiron/AGENTS.md`, and from `AGENTS.md` or `CLAUDE.md` in every
+  directory from the repository root down to the working directory, not only the latter. They share the 32 KB limit.
 
 ### Changed
 
 - While the list of commands is open, the Right arrow completes the selected one, as Tab does. Press Esc first to move
   the cursor right with it.
+
+### Security
+
+- An `AGENTS.md` or `CLAUDE.md` that was a link to a file outside the project was read and sent to the model at the
+  start, so a cloned repository could take any file you can read. Such a link is now refused, with a warning.
 
 ## [0.15.1] - 2026-12-01
 

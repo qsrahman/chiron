@@ -42,6 +42,7 @@ type mcpControl struct {
 	hub      *mcp.Hub
 	agent    *agent.Agent
 	workDir  string
+	userDir  string       // holds the user's own AGENTS.md
 	builtins []tools.Tool // offered whatever the servers do
 }
 
@@ -93,7 +94,7 @@ func (c *mcpControl) apply() tui.Startup {
 		serverNotes = append(serverNotes, agent.ServerNote(n))
 	}
 
-	instructions, err := agent.BuildInstructions(c.ctx, c.workDir, time.Now(), registry.Len() > 0, serverNotes...)
+	instructions, _, err := agent.BuildInstructions(c.ctx, c.workDir, c.userDir, time.Now(), registry.Len() > 0, serverNotes...)
 	if err != nil {
 		startup.Notes = append(startup.Notes, "MCP tools are not available: "+err.Error())
 		return startup

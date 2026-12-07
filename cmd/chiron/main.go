@@ -128,9 +128,16 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	if err != nil {
 		return err
 	}
-	instructions, err := agent.BuildInstructions(ctx, workDir, time.Now(), len(builtins) > 0)
+	userDir := ""
+	if path, err := config.DefaultPath(); err == nil { // without a home directory there is no file of the user's
+		userDir = filepath.Dir(path)
+	}
+	instructions, warnings, err := agent.BuildInstructions(ctx, workDir, userDir, time.Now(), len(builtins) > 0)
 	if err != nil {
 		return err
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(stderr, "chiron: warning:", oneLine(w))
 	}
 	a := agent.New(newClient(cfg), agent.Settings{
 		Model:           cfg.Model,
@@ -170,7 +177,7 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 	var mcpc *mcpControl
 	if hub != nil {
 		defer hub.Close()
-		mcpc = &mcpControl{ctx: ctx, hub: hub, agent: a, workDir: workDir, builtins: builtins}
+		mcpc = &mcpControl{ctx: ctx, hub: hub, agent: a, workDir: workDir, userDir: userDir, builtins: builtins}
 	}
 
 	if opts.prompt != "" {

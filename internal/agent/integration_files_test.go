@@ -296,7 +296,7 @@ func runScenario(t *testing.T, sc scenario, v evalVariant) evalRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	instructions, err := BuildInstructions(context.Background(), project, time.Now(), true)
+	instructions, _, err := BuildInstructions(context.Background(), project, "", time.Now(), true)
 	if err != nil {
 		t.Fatal(err)
 	}

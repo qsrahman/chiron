@@ -248,11 +248,20 @@ and prints failures to stderr. `--no-mcp` starts none.
 
 ## What the model is told
 
-Every session starts with a built-in system prompt (guidance on how to work and communicate), the project's
-`AGENTS.md` (or, failing that, a `CLAUDE.md`) from the working directory if it has one, cut at 32 KB, and last an
-environment block: working directory, platform, today's date and the git branch and state. The prompt talks about
+Every session starts with a built-in system prompt (guidance on how to work and communicate), your instruction files,
+and last an environment block: working directory, platform, today's date and the git branch and state. The prompt talks about
 tools only when the model has some: with none (built-in tools off and no MCP server) it says plainly that it has none,
 because tool language in such a prompt makes some models type tool calls as text or answer nothing.
+
+The instruction files, from the most general to the most specific (the later one wins where they disagree):
+
+1. your own `~/.config/chiron/AGENTS.md` (`$XDG_CONFIG_HOME/chiron/AGENTS.md`), used in every project;
+2. in each directory from the root of the git repository down to the working directory, `AGENTS.md`, or failing that
+   `CLAUDE.md`. Outside a repository only the working directory is looked at.
+
+Together they may be 32 KB; the nearest files get the room first, and a cut one says so to the model. A project file
+that is a link leading out of the repository is not read, since it would be sent to the model's server without a
+question; neither is a link with an absolute target. A file that is left out is named in a warning at the start.
 
 ## When things go wrong
 
