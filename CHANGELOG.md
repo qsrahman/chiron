@@ -4,6 +4,8 @@ All notable changes to the codebase are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-07
+
 ### Added
 
 - `auto_approve` at the top level of the config file names built-in tools (`write_file`, `edit_file`, `shell`,
