@@ -43,7 +43,7 @@ func main() {
 	// Ctrl-C cancels the running turn instead of killing the process mid-write.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // versionOf is the version the linker set, or else the one the build recorded: the module's tag for go install, and
@@ -59,11 +59,11 @@ func versionOf(linked string, info *debug.BuildInfo) string {
 }
 
 // run is separate from main so tests can call it without exiting the process.
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("chiron", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	showVersion := flags.Bool("version", false, "print version and exit")
-	prompt := flags.String("p", "", "send `prompt` non-interactively, print the answer and exit")
+	prompt := flags.String("p", "", "send `prompt` non-interactively, print the answer and exit (- reads it from standard input; a - after it adds standard input as data)")
 	configPath := flags.String("config", "", "config file (default ~/.config/chiron/config.json)")
 
 	model := flags.String("model", "", "model name (default from the config file, or built in)")
@@ -75,8 +75,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	if flags.NArg() > 0 {
-		fmt.Fprintf(stderr, "chiron: unexpected argument %q\n", flags.Arg(0))
+	piped := flags.Arg(0) == stdinArg
+	var misuse string
+	switch {
+	case piped && flags.NArg() > 1:
+		misuse = `"-" must be last, after the flags`
+	case !piped && flags.NArg() > 0:
+		misuse = fmt.Sprintf("unexpected argument %q", flags.Arg(0))
+	case piped && *prompt == "":
+		misuse = `"-" needs -p`
+	case piped && *prompt == stdinArg:
+		misuse = "standard input can be read only once"
+	}
+	if misuse != "" {
+		fmt.Fprintln(stderr, "chiron:", misuse)
 		return 2
 	}
 	if *showVersion {
@@ -86,7 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	cfg, err := loadConfig(*configPath, *model, stderr)
 	if err == nil {
-		err = start(ctx, cfg, runOptions{prompt: *prompt, autoApprove: *yes, noMCP: *noMCP, noBuiltin: *noBuiltin, resume: *resume}, stdout, stderr)
+		err = start(ctx, cfg, runOptions{prompt: *prompt, stdin: stdin, piped: piped, autoApprove: *yes, noMCP: *noMCP, noBuiltin: *noBuiltin, resume: *resume}, stdout, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "chiron:", err)
@@ -98,10 +110,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // runOptions are the choices of one run that are not settings of the agent.
 type runOptions struct {
 	prompt      string // one prompt to send and print, instead of the chat UI
-	autoApprove bool   // --yes
-	noMCP       bool   // --no-mcp
-	noBuiltin   bool   // --no-builtin
-	resume      bool   // --resume
+	stdin       io.Reader
+	piped       bool // standard input is data for the prompt
+	autoApprove bool // --yes
+	noMCP       bool // --no-mcp
+	noBuiltin   bool // --no-builtin
+	resume      bool // --resume
 }
 
 // start builds the agent for the current directory and runs either one prompt or the chat UI.
@@ -155,6 +169,21 @@ func start(ctx context.Context, cfg config.Config, opts runOptions, stdout, stde
 		return err
 	}
 	a.SetTools(registry, instructions)
+
+	if opts.prompt == stdinArg || opts.piped {
+		// About 4 bytes make a token, so more than this could never be sent.
+		text, err := readStdin(ctx, opts.stdin, 4*a.Settings().MaxContextTokens)
+		if err != nil {
+			return err
+		}
+		if opts.piped {
+			data := "<piped_input>\n" + text + "\n</piped_input>"
+			a.NotTheUsersWords(data)
+			opts.prompt += "\n\n" + pipedNote + "\n" + data
+		} else {
+			opts.prompt = text
+		}
+	}
 
 	if err := openSessions(a, cfg, opts, workDir, stderr); err != nil {
 		return err

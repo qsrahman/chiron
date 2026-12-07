@@ -33,7 +33,7 @@ func TestAPromptRunSaysWhatTheToolsDoOnStderr(t *testing.T) {
 	useServer(t, srv.URL)
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go"}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d: %s", code, errOut.String())
 	}
 

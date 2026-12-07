@@ -12,6 +12,8 @@ All notable changes to the codebase are documented in this file. Format follows 
   `/config` shows it.
 - Instructions are also read from your own `~/.config/chiron/AGENTS.md`, and from `AGENTS.md` or `CLAUDE.md` in every
   directory from the repository root down to the working directory, not only the latter. They share the 32 KB limit.
+- `-p` can read standard input: `chiron -p -` takes the prompt from it, and `git diff | chiron -p "review" -` adds it
+  to the prompt as data, whose addresses are not fetched without asking.
 
 ### Changed
 

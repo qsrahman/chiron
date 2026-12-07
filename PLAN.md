@@ -144,6 +144,8 @@ on each push and weekly. Dependabot proposes updates. No CI step calls a model.
 - **Denial:** the model gets a fixed text that tells it not to retry, with no note from the user. Cancelling a turn
   abandons an open question (the call is cancelled, not denied).
 - **`-p`:** nobody can answer, so a call that would ask is denied unless `--yes` allows every call of the run.
+- **Standard input** is read only for `-p -` (it is the prompt) or a trailing `-` (it is data after the prompt). Data
+  is not the user's words: an address in it still asks (`Agent.NotTheUsersWords`).
 - **What the user approves is what runs:** the details are shown with control characters as visible escapes (`\x1b`,
   `\r`), never cut (the dialog scrolls), with a size line.
 - **The dialog** starts on Deny, so an answer by reflex refuses, and ignores every key but Ctrl-C for 500 ms, so
@@ -504,7 +506,7 @@ All phases are done. Each ended with tests, docs and a tag; the details are in `
 - DuckDuckGo's terms of use were not checked.
 - The TUI rebuilds the transcript as one string on every streamed token.
 - Not read: `AGENTS.md` files below the working directory. No time budget for a turn.
-- The wording around several instruction files was not tried on a real model.
+- The wording around several instruction files, and around piped data, was not tried on a real model.
 
 ## 9. Lessons from other agents
 

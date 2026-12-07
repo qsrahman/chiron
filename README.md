@@ -372,7 +372,8 @@ chiron [options]
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-p "prompt"` | (chat UI) | Send one prompt, print the answer to stdout and exit. `Ctrl-C` cancels. Never saved. |
+| `-p "prompt"` | (chat UI) | Send one prompt, print the answer to stdout and exit. `Ctrl-C` cancels. Never saved. `-p -` reads the prompt from standard input. |
+| `-` | | After `-p "prompt"` and the other flags: add standard input to the prompt as data (see below). |
 | `--config path` | `~/.config/chiron/config.json` | Config file. A missing explicit file is an error; a missing default one is fine. |
 | `--model name` | file, else `gpt-5.4-mini` | Model to use. |
 | `--resume` | | Resume the latest saved conversation of this directory. Another one is picked with `/sessions` in the chat. With `-p` the session is continued but not added to. |
@@ -380,6 +381,17 @@ chiron [options]
 | `--no-builtin` | | Leave out the built-in file, shell and web tools. |
 | `--yes` | | Allow every tool call without asking. With `-p`, calls that would ask are denied unless you pass this. |
 | `--version` | | Print the version and exit: the tag a release was installed at, a version made from the commit for a build in a checkout (`+dirty` with uncommitted changes), or what `-ldflags "-X main.version=..."` set. |
+
+Standard input is read only when asked for with `-`:
+
+```bash
+git diff | chiron -p "Review this diff" -    # the request, then the diff as data
+chiron -p - < task.md                        # the file is the prompt
+```
+
+Data added with a trailing `-` is marked as data for the model, and an address in it is not one you wrote, so fetching
+it asks (with `-p`: is denied). With `-p -` the input is your prompt, and its addresses count as yours. The input must
+be text, and at most about `max_context_tokens` × 4 bytes; longer is an error, not a cut.
 
 With `-p`, standard output holds the answer alone. Standard error gets the notices and a line for each tool call and
 how it ended (`[tool shell {"command":"go test ./..."}]`, then `[tool shell: ok]`, `failed: ...`, `denied` or

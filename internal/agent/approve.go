@@ -57,8 +57,18 @@ func (a *Agent) requestedByUser(tool tools.Tool, arguments string) bool {
 			messages = append(messages, messageText(f.Content))
 		}
 	}
+	if a.foreign != "" {
+		for i, m := range messages {
+			messages[i] = strings.ReplaceAll(m, a.foreign, " ")
+		}
+	}
 	return t.RequestedByUser(arguments, messages)
 }
+
+// NotTheUsersWords says that text, which a message to come will hold, is data the user passed on, such as what was
+// piped in, and not their words: an address in it is not one they asked for. A saved session does not keep this, so it
+// is only for a run that is not saved.
+func (a *Agent) NotTheUsersWords(text string) { a.foreign = text }
 
 // trusts reports that calls to the tool never ask: it says so itself (Trusted), or the settings name it.
 func (a *Agent) trusts(tool tools.Tool) bool {

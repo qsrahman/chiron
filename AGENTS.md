@@ -166,7 +166,9 @@ text from a redraw, no leftover stand-in character, no banner.
   request any other way. Tests allow only their own server (`WebOptions.control`) and never use the network; the real
   pages are checked by hand with `TestRealWeb` (integration tag), which also shows whether the search page still parses.
 - **Calls the user asked for** (`tools.RequestedByUser`) run without asking. The agent gives it the user's messages
-  only: never a summary, a tool result or the model's words.
+  only: never a summary, a tool result or the model's words. Data inside a user message that the user did not write
+  (piped input) is named with `Agent.NotTheUsersWords`; that is not saved, so a front-end that saves sessions needs
+  more than this.
 - **Evaluation on real models:** `TestRealAPIFileTools` and `TestRealAPIFileToolsComparisons` (integration tag) run
   the scenarios of PLAN.md section 5.7; run them after changing a tool description or the prompt's rules about tools.
   Their shell and web tools are stand-ins with the real definitions that run and reach nothing: never let an

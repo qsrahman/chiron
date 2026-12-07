@@ -29,7 +29,7 @@ import (
 
 func TestRunVersion(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"--version"}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"--version"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, errOut.String())
 	}
 	if !strings.Contains(out.String(), "chiron") {
@@ -39,7 +39,7 @@ func TestRunVersion(t *testing.T) {
 
 func TestRunBadFlag(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"--nope"}, &out, &errOut); code != 2 {
+	if code := run(context.Background(), []string{"--nope"}, strings.NewReader(""), &out, &errOut); code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)
 	}
 }
@@ -79,7 +79,7 @@ func TestRunPromptStreamsAnswer(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	args := []string{"-p", "2+2?", "--model", "flag-model"}
-	if code := run(context.Background(), args, &out, &errOut); code != 0 {
+	if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
 	}
 	if out.String() != "4\n" {
@@ -109,7 +109,7 @@ func TestRunPromptUsesConfigFile(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
 	}
 	if out.String() != "4\n" {
@@ -123,7 +123,7 @@ func TestRequiresAPIKeyForOpenAI(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			isolate(t)
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), args, &out, &errOut); code != 1 {
+			if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 1 {
 				t.Fatalf("exit code = %d, want 1", code)
 			}
 			if !strings.Contains(errOut.String(), "OPENAI_API_KEY") {
@@ -137,7 +137,7 @@ func TestExplicitMissingConfigIsAnError(t *testing.T) {
 	isolate(t)
 	var out, errOut bytes.Buffer
 	args := []string{"-p", "hi", "--config", filepath.Join(t.TempDir(), "missing.json")}
-	if code := run(context.Background(), args, &out, &errOut); code != 1 {
+	if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
 }
@@ -188,7 +188,7 @@ func useServer(t *testing.T, url string) {
 func runOK(t *testing.T, args ...string) string {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), args, &out, &errOut); code != 0 {
+	if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
 	}
 	return out.String()
@@ -224,7 +224,7 @@ func TestUnknownConfigKeyStopsWithAMessageNamingIt(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, &out, &errOut)
+	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, strings.NewReader(""), &out, &errOut)
 
 	if code != 1 || !strings.Contains(errOut.String(), "max_turn") {
 		t.Errorf("exit code = %d, stderr = %q; want 1 and a message naming max_turn", code, errOut.String())
@@ -239,7 +239,7 @@ func TestBadSettingValuesAreReported(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, &out, &errOut)
+	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath}, strings.NewReader(""), &out, &errOut)
 
 	if code != 1 || !strings.Contains(errOut.String(), "reasoning_effort") {
 		t.Errorf("exit code = %d, stderr = %q", code, errOut.String())
@@ -461,7 +461,7 @@ func TestResumeProblemsAreReported(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			args := append([]string{"-p", "hi"}, tt.args...)
-			if code := run(context.Background(), args, &out, &errOut); code != tt.code || !strings.Contains(errOut.String(), tt.want) {
+			if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != tt.code || !strings.Contains(errOut.String(), tt.want) {
 				t.Errorf("code = %d, stderr = %q", code, errOut.String())
 			}
 		})
@@ -512,7 +512,7 @@ func TestBareResumeWarnsAboutADamagedFileNewerThanTheSession(t *testing.T) {
 	var out, errOut bytes.Buffer
 	useServer(t, srv.URL)
 	args := []string{"-p", "hi", "--resume"}
-	if code := run(context.Background(), args, &out, &errOut); code != 0 {
+	if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "warning") || !strings.Contains(errOut.String(), "zz-damaged") {
@@ -525,7 +525,7 @@ func TestRemovedFlagsAreRefused(t *testing.T) {
 	isolate(t)
 	for _, name := range []string{"--base-url=http://x", "--reasoning-effort=high", "--streaming", "--no-streaming", "--no-save"} {
 		var out, errOut bytes.Buffer
-		if code := run(context.Background(), []string{"-p", "hi", name}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "not defined") {
+		if code := run(context.Background(), []string{"-p", "hi", name}, strings.NewReader(""), &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "not defined") {
 			t.Errorf("%s: code = %d, stderr = %q", name, code, errOut.String())
 		}
 	}
@@ -536,7 +536,7 @@ func TestResumeTakesNoName(t *testing.T) {
 	id := seedSession(t, "kept")
 
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"-p", "hi", "--resume", id}, &out, &errOut)
+	code := run(context.Background(), []string{"-p", "hi", "--resume", id}, strings.NewReader(""), &out, &errOut)
 
 	if code != 2 || !strings.Contains(errOut.String(), "unexpected argument") {
 		t.Errorf("code = %d, stderr = %q", code, errOut.String())
@@ -582,7 +582,7 @@ func TestTheUsersInstructionsReachTheRequestAndARefusedProjectFileIsWarnedAbout(
 	t.Chdir(project)
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "hi"}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "hi"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, errOut.String())
 	}
 

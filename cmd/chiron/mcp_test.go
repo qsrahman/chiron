@@ -93,7 +93,7 @@ func TestPromptWaitsForMCPServersAndUsesTheirTools(t *testing.T) {
 	cfg := mcpConfig(t, model.URL, localServer(`, "auto_approve": ["echo"]`))
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 	}
 
@@ -121,7 +121,7 @@ func TestACallToAnMCPToolThatIsNotTrustedIsDeniedWithoutYes(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), args, &out, &errOut); code != 0 {
+			if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 
@@ -140,7 +140,7 @@ func TestNoMCPStartsNoServers(t *testing.T) {
 	cfg := mcpConfig(t, model.URL, localServer(""))
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go", "--config", cfg, "--no-mcp"}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go", "--config", cfg, "--no-mcp"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 	}
 
@@ -159,7 +159,7 @@ func TestAServerThatFailsIsReportedAndTheRunGoesOn(t *testing.T) {
 	servers := `{"broken": {"command": "/nonexistent/for-test", "env": {"K": "${CHIRON_TEST_UNSET}"}}, "fine": {"command": "` + os.Args[0] + `", "env": {"` + serveVar + `": "1"}}}`
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go", "--config", mcpConfig(t, model.URL, servers)}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go", "--config", mcpConfig(t, model.URL, servers)}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 	}
 
@@ -183,7 +183,7 @@ func TestServerNotesReachThePromptOnlyWhenAskedFor(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), []string{"-p", "go", "--config", mcpConfig(t, model.URL, localServer(extra))}, &out, &errOut); code != 0 {
+			if code := run(context.Background(), []string{"-p", "go", "--config", mcpConfig(t, model.URL, localServer(extra))}, strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 
@@ -206,7 +206,7 @@ func TestTheAllowListHidesToolsAndATypoFailsTheServer(t *testing.T) {
 		model, requests := modelServer(t)
 		var out, errOut bytes.Buffer
 		cfg := mcpConfig(t, model.URL, localServer(`, "tools": ["ecoh"]`))
-		if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, &out, &errOut); code != 0 {
+		if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, strings.NewReader(""), &out, &errOut); code != 0 {
 			t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 		}
 		if !strings.Contains(errOut.String(), `"ecoh"`) || strings.Contains(requests()[0], "local__echo") {
@@ -217,7 +217,7 @@ func TestTheAllowListHidesToolsAndATypoFailsTheServer(t *testing.T) {
 		model, requests := modelServer(t)
 		var out, errOut bytes.Buffer
 		cfg := mcpConfig(t, model.URL, localServer(`, "tools": ["echo"], "auto_approve": ["echo"]`))
-		if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, &out, &errOut); code != 0 {
+		if code := run(context.Background(), []string{"-p", "go", "--config", cfg}, strings.NewReader(""), &out, &errOut); code != 0 {
 			t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 		}
 		if !strings.Contains(requests()[0], "local__echo") {

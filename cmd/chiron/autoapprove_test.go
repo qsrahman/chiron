@@ -100,7 +100,7 @@ func TestAutoApproveInTheConfigFileLetsABuiltinToolRunWithoutYes(t *testing.T) {
 
 			var out, errOut bytes.Buffer
 			args := append([]string{"-p", "go", "--config", cfgPath, "--no-mcp"}, tc.extra...)
-			if code := run(context.Background(), args, &out, &errOut); code != 0 {
+			if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 			got, err := os.ReadFile(filepath.Join(dir, "out.txt"))
@@ -121,7 +121,7 @@ func TestAutoApproveNamingNoToolStopsTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath, "--no-mcp"}, &out, &errOut)
+	code := run(context.Background(), []string{"-p", "hi", "--config", cfgPath, "--no-mcp"}, strings.NewReader(""), &out, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), `"write_flie" is not a built-in tool`) {
 		t.Errorf("exit code %d, stderr %q", code, errOut.String())
 	}

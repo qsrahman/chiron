@@ -63,7 +63,7 @@ func TestBuiltinToolsAreOfferedUnlessSwitchedOff(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), append([]string{"-p", "go", "--config", cfg}, tt.flags...), &out, &errOut); code != 0 {
+			if code := run(context.Background(), append([]string{"-p", "go", "--config", cfg}, tt.flags...), strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 
@@ -94,7 +94,7 @@ func TestAPromptRunReadsAFileOfTheWorkingDirectoryWithoutAsking(t *testing.T) {
 	useServer(t, srv.URL)
 
 	var out, errOut bytes.Buffer
-	if code := run(context.Background(), []string{"-p", "go"}, &out, &errOut); code != 0 {
+	if code := run(context.Background(), []string{"-p", "go"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 	}
 
@@ -123,7 +123,7 @@ func TestAllowPrivateFetchReachesTheWebTool(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), []string{"-p", "read " + site.URL + "/", "--config", cfg}, &out, &errOut); code != 0 {
+			if code := run(context.Background(), []string{"-p", "read " + site.URL + "/", "--config", cfg}, strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 
@@ -149,7 +149,7 @@ func TestBuiltinToolsStayWhenServersJoin(t *testing.T) {
 			}
 
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), args, &out, &errOut); code != 0 {
+			if code := run(context.Background(), args, strings.NewReader(""), &out, &errOut); code != 0 {
 				t.Fatalf("exit code %d, stderr: %s", code, errOut.String())
 			}
 

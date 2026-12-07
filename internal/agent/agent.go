@@ -37,6 +37,7 @@ type Agent struct {
 	busyDelay    time.Duration // the pause before a retry after a fault that passes; a field so tests can shorten it
 	history      history
 	grants       map[grant]bool // what the user allowed for the session; lasts until the program exits
+	foreign      string         // text inside a user message that the user did not write (NotTheUsersWords)
 	lastInput    int64          // input tokens the server counted for the last request; 0 until one is known
 	pruned       int            // estimated tokens that last request carried and saving the turn has dropped since
 
